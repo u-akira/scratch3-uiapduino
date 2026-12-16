@@ -1,0 +1,8 @@
+/wasm.elf  :
+section             size        addr
+.text                376           0
+.data                  0   536870912
+.bss                   0   536870912
+.riscv.attributes     40           0
+Total                416
+

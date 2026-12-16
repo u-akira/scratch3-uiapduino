@@ -1,0 +1,47 @@
+     VMA      LMA     Size Align Out     In      Symbol
+       0        0       f8     4 .text
+       0        0       58     1         C:\Users\work\vibe-coding\scratch3-uiapduino\poc\ch32v003-wasm\build-alias-pc0-diagnostic\native-startup.o:(.init)
+       0        0        0     1                 .Lpcrel_hi0
+       0        0        0     1                 $xrv32e2p0_c2p0_zca1p0
+       0        0        0     1                 _start
+       8        8        0     1                 .Lpcrel_hi1
+      10       10        0     1                 .Lpcrel_hi2
+      18       18        0     1                 .Lpcrel_hi3
+      20       20        0     1                 .Lcopy_data
+      32       32        0     1                 .Lclear_bss
+      32       32        0     1                 .Lpcrel_hi4
+      3a       3a        0     1                 .Lpcrel_hi5
+      42       42        0     1                 .Lbss_loop
+      4e       4e        0     1                 .Lcall_main
+      58       58       8a     2         C:\Users\work\vibe-coding\scratch3-uiapduino\poc\ch32v003-wasm\build-alias-pc0-diagnostic\native-main.o:(.text.main)
+      58       58        0     1                 $xrv32e2p0_c2p0_zca1p0
+      58       58       8a     1                 main
+      98       98        0     1                 .L0 
+      a6       a6        0     1                 .L0 
+      d0       d0        0     1                 .L0 
+      e2       e2       16     2         C:\Users\work\vibe-coding\scratch3-uiapduino\poc\ch32v003-wasm\build-alias-pc0-diagnostic\native-main.o:(.text.delay_loops)
+      e2       e2       16     1                 delay_loops
+      e2       e2        0     1                 $xrv32e2p0_c2p0_zca1p0
+      e6       e6        0     1                 .L0 
+      f4       f4        0     1                 .L0 
+      f8       f8        0     1         . = ALIGN(4)
+20000000 20000000        0     4 .data
+20000000 20000000        0     1         _sdata = .
+20000000 20000000        0     1         . = ALIGN(4)
+20000000 20000000        0     1         _edata = .
+20000000 20000000        0     1 _sidata = LOADADDR(.data)
+20000000 20000000        0     4 .bss
+20000000 20000000        0     1         _sbss = .
+20000000 20000000        0     1         . = ALIGN(4)
+20000000 20000000        0     1         _ebss = .
+20000000 20000000        0     1 _stack_top = ORIGIN(RAM) + LENGTH(RAM)
+20000000 20000000        0     1 
+20000000 20000000        0     1 
+       0        0       28     1 .riscv.attributes
+       0        0       28     1         <internal>:(.riscv.attributes)
+       0        0      100     4 .symtab
+       0        0      100     4         <internal>:(.symtab)
+       0        0       3e     1 .shstrtab
+       0        0       3e     1         <internal>:(.shstrtab)
+       0        0       a7     1 .strtab
+       0        0       a7     1         <internal>:(.strtab)

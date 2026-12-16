@@ -1,0 +1,24 @@
+{
+  "targets": [
+    {
+      "name": "Stage",
+      "blocks": {
+        "flag": {"id":"flag","opcode":"event_whenflagclicked","next":"mode","parent":null,"inputs":{},"fields":{},"topLevel":true},
+        "mode": {"id":"mode","opcode":"uiapduino_pinMode","next":"forever","parent":"flag","inputs":{"PIN":[1,"pin"],"MODE":[1,"mode-value"]},"fields":{},"topLevel":false},
+        "pin": {"id":"pin","opcode":"math_number","next":null,"parent":"mode","inputs":{},"fields":{"NUM":["2",null]},"topLevel":false,"shadow":true},
+        "mode-value": {"id":"mode-value","opcode":"uiapduino_menu_MODE","next":null,"parent":"mode","inputs":{},"fields":{"MODE":["1",null]},"topLevel":false,"shadow":true},
+        "forever": {"id":"forever","opcode":"control_forever","next":null,"parent":"mode","inputs":{"SUBSTACK":[2,"high"]},"fields":{},"topLevel":false},
+        "high": {"id":"high","opcode":"uiapduino_digitalWrite","next":"wait-one","parent":"forever","inputs":{"PIN":[1,"pin-high"],"VALUE":[1,"high-value"]},"fields":{},"topLevel":false},
+        "pin-high": {"id":"pin-high","opcode":"math_number","next":null,"parent":"high","inputs":{},"fields":{"NUM":["2",null]},"topLevel":false,"shadow":true},
+        "high-value": {"id":"high-value","opcode":"uiapduino_menu_LEVEL","next":null,"parent":"high","inputs":{},"fields":{"LEVEL":["1",null]},"topLevel":false,"shadow":true},
+        "wait-one": {"id":"wait-one","opcode":"control_wait","next":"low","parent":"forever","inputs":{"DURATION":[1,"duration-one"]},"fields":{},"topLevel":false},
+        "duration-one": {"id":"duration-one","opcode":"math_number","next":null,"parent":"wait-one","inputs":{},"fields":{"NUM":["1",null]},"topLevel":false,"shadow":true},
+        "low": {"id":"low","opcode":"uiapduino_digitalWrite","next":"wait-two","parent":"forever","inputs":{"PIN":[1,"pin-low"],"VALUE":[1,"low-value"]},"fields":{},"topLevel":false},
+        "pin-low": {"id":"pin-low","opcode":"math_number","next":null,"parent":"low","inputs":{},"fields":{"NUM":["2",null]},"topLevel":false,"shadow":true},
+        "low-value": {"id":"low-value","opcode":"uiapduino_menu_LEVEL","next":null,"parent":"low","inputs":{},"fields":{"LEVEL":["0",null]},"topLevel":false,"shadow":true},
+        "wait-two": {"id":"wait-two","opcode":"control_wait","next":null,"parent":"forever","inputs":{"DURATION":[1,"duration-two"]},"fields":{},"topLevel":false},
+        "duration-two": {"id":"duration-two","opcode":"math_number","next":null,"parent":"wait-two","inputs":{},"fields":{"NUM":["1",null]},"topLevel":false,"shadow":true}
+      }
+    }
+  ]
+}

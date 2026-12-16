@@ -138,7 +138,7 @@ function _asyncToGenerator(n) {
   };
 }
 
-function _classCallCheck$1(a, n) {
+function _classCallCheck(a, n) {
   if (!(a instanceof n)) throw new TypeError("Cannot call a class as a function");
 }
 
@@ -168,37 +168,37 @@ function toPropertyKey(t) {
   return "symbol" == _typeof$1(i) ? i : i + "";
 }
 
-function _defineProperties$1(e, r) {
+function _defineProperties(e, r) {
   for (var t = 0; t < r.length; t++) {
     var o = r[t];
     o.enumerable = o.enumerable || false, o.configurable = true, "value" in o && (o.writable = true), Object.defineProperty(e, toPropertyKey(o.key), o);
   }
 }
-function _createClass$1(e, r, t) {
-  return r && _defineProperties$1(e.prototype, r), t && _defineProperties$1(e, t), Object.defineProperty(e, "prototype", {
+function _createClass(e, r, t) {
+  return r && _defineProperties(e.prototype, r), t && _defineProperties(e, t), Object.defineProperty(e, "prototype", {
     writable: false
   }), e;
 }
 
-function _arrayLikeToArray$2(r, a) {
+function _arrayLikeToArray$4(r, a) {
   (null == a || a > r.length) && (a = r.length);
   for (var e = 0, n = Array(a); e < a; e++) n[e] = r[e];
   return n;
 }
 
 function _arrayWithoutHoles(r) {
-  if (Array.isArray(r)) return _arrayLikeToArray$2(r);
+  if (Array.isArray(r)) return _arrayLikeToArray$4(r);
 }
 
 function _iterableToArray(r) {
   if ("undefined" != typeof Symbol && null != r[Symbol.iterator] || null != r["@@iterator"]) return Array.from(r);
 }
 
-function _unsupportedIterableToArray$2(r, a) {
+function _unsupportedIterableToArray$4(r, a) {
   if (r) {
-    if ("string" == typeof r) return _arrayLikeToArray$2(r, a);
+    if ("string" == typeof r) return _arrayLikeToArray$4(r, a);
     var t = {}.toString.call(r).slice(8, -1);
-    return "Object" === t && r.constructor && (t = r.constructor.name), "Map" === t || "Set" === t ? Array.from(r) : "Arguments" === t || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t) ? _arrayLikeToArray$2(r, a) : void 0;
+    return "Object" === t && r.constructor && (t = r.constructor.name), "Map" === t || "Set" === t ? Array.from(r) : "Arguments" === t || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t) ? _arrayLikeToArray$4(r, a) : void 0;
   }
 }
 
@@ -207,7 +207,7 @@ function _nonIterableSpread() {
 }
 
 function _toConsumableArray(r) {
-  return _arrayWithoutHoles(r) || _iterableToArray(r) || _unsupportedIterableToArray$2(r) || _nonIterableSpread();
+  return _arrayWithoutHoles(r) || _iterableToArray(r) || _unsupportedIterableToArray$4(r) || _nonIterableSpread();
 }
 
 function getDefaultExportFromCjs (x) {
@@ -638,633 +638,59 @@ function requireRegenerator () {
 var regeneratorExports = requireRegenerator();
 var _regeneratorRuntime = /*@__PURE__*/getDefaultExportFromCjs(regeneratorExports);
 
-/**
- * Block argument types
- * @enum {string}
+/*
+ * Small compatibility surface for Scratch extension metadata and Cast helpers.
+ *
+ * These values mirror scratch-vm's extension-support/argument-type and
+ * block-type enums. Keeping them local lets the Xcratch module bundle build
+ * without importing Scratch VM source files. Cast methods here intentionally
+ * cover only methods used by this extension.
  */
-var argumentType;
-var hasRequiredArgumentType;
-function requireArgumentType() {
-  if (hasRequiredArgumentType) return argumentType;
-  hasRequiredArgumentType = 1;
-  var ArgumentType = {
-    /**
-     * Numeric value with angle picker
-     */
-    ANGLE: 'angle',
-    /**
-     * Boolean value with hexagonal placeholder
-     */
-    BOOLEAN: 'Boolean',
-    /**
-     * Numeric value with color picker
-     */
-    COLOR: 'color',
-    /**
-     * Numeric value with text field
-     */
-    NUMBER: 'number',
-    /**
-     * String value with text field
-     */
-    STRING: 'string',
-    /**
-     * String value with matrix field
-     */
-    MATRIX: 'matrix',
-    /**
-     * MIDI note number with note picker (piano) field
-     */
-    NOTE: 'note',
-    /**
-     * Inline image on block (as part of the label)
-     */
-    IMAGE: 'image'
-  };
-  argumentType = ArgumentType;
-  return argumentType;
+
+var ArgumentType = Object.freeze({
+  ANGLE: 'angle',
+  BOOLEAN: 'Boolean',
+  COLOR: 'color',
+  NUMBER: 'number',
+  STRING: 'string'
+});
+var BlockType = Object.freeze({
+  BOOLEAN: 'Boolean',
+  COMMAND: 'command',
+  HAT: 'hat',
+  LOOP: 'loop',
+  REPORTER: 'reporter'
+});
+function number(value) {
+  if (typeof value === 'number') return Number.isNaN(value) ? 0 : value;
+  var converted = Number(value);
+  return Number.isNaN(converted) ? 0 : converted;
 }
-
-var argumentTypeExports = requireArgumentType();
-var ArgumentType = /*@__PURE__*/getDefaultExportFromCjs(argumentTypeExports);
-
-/**
- * Types of block
- * @enum {string}
- */
-var blockType;
-var hasRequiredBlockType;
-function requireBlockType() {
-  if (hasRequiredBlockType) return blockType;
-  hasRequiredBlockType = 1;
-  var BlockType = {
-    /**
-     * Boolean reporter with hexagonal shape
-     */
-    BOOLEAN: 'Boolean',
-    /**
-     * A button (not an actual block) for some special action, like making a variable
-     */
-    BUTTON: 'button',
-    /**
-     * Command block
-     */
-    COMMAND: 'command',
-    /**
-     * Specialized command block which may or may not run a child branch
-     * The thread continues with the next block whether or not a child branch ran.
-     */
-    CONDITIONAL: 'conditional',
-    /**
-     * Specialized hat block with no implementation function
-     * This stack only runs if the corresponding event is emitted by other code.
-     */
-    EVENT: 'event',
-    /**
-     * Hat block which conditionally starts a block stack
-     */
-    HAT: 'hat',
-    /**
-     * Specialized command block which may or may not run a child branch
-     * If a child branch runs, the thread evaluates the loop block again.
-     */
-    LOOP: 'loop',
-    /**
-     * General reporter with numeric or string value
-     */
-    REPORTER: 'reporter'
-  };
-  blockType = BlockType;
-  return blockType;
-}
-
-var blockTypeExports = requireBlockType();
-var BlockType = /*@__PURE__*/getDefaultExportFromCjs(blockTypeExports);
-
-function _classCallCheck(instance, Constructor) {
-  if (!(instance instanceof Constructor)) {
-    throw new TypeError("Cannot call a class as a function");
+function rgbFromHex(value) {
+  var hex = value.slice(1);
+  if (/^[\da-f]{3}$/i.test(hex)) {
+    return hex.split('').map(function (channel) {
+      return parseInt(channel + channel, 16);
+    });
   }
-}
-
-function _defineProperties(target, props) {
-  for (var i = 0; i < props.length; i++) {
-    var descriptor = props[i];
-    descriptor.enumerable = descriptor.enumerable || false;
-    descriptor.configurable = true;
-    if ("value" in descriptor) descriptor.writable = true;
-    Object.defineProperty(target, descriptor.key, descriptor);
+  if (/^[\da-f]{6}$/i.test(hex)) {
+    return [0, 2, 4].map(function (offset) {
+      return parseInt(hex.slice(offset, offset + 2), 16);
+    });
   }
+  return [0, 0, 0];
 }
-function _createClass(Constructor, protoProps, staticProps) {
-  if (staticProps) _defineProperties(Constructor, staticProps);
-  return Constructor;
-}
-
-var color;
-var hasRequiredColor;
-function requireColor() {
-  if (hasRequiredColor) return color;
-  hasRequiredColor = 1;
-  var Color = /*#__PURE__*/function () {
-    function Color() {
-      _classCallCheck(this, Color);
-    }
-    return _createClass(Color, null, [{
-      key: "RGB_BLACK",
-      get:
-      /**
-       * @typedef {object} RGBObject - An object representing a color in RGB format.
-       * @property {number} r - the red component, in the range [0, 255].
-       * @property {number} g - the green component, in the range [0, 255].
-       * @property {number} b - the blue component, in the range [0, 255].
-       */
-
-      /**
-       * @typedef {object} HSVObject - An object representing a color in HSV format.
-       * @property {number} h - hue, in the range [0-359).
-       * @property {number} s - saturation, in the range [0,1].
-       * @property {number} v - value, in the range [0,1].
-       */
-
-      /** @type {RGBObject} */
-      function get() {
-        return {
-          r: 0,
-          g: 0,
-          b: 0
-        };
-      }
-
-      /** @type {RGBObject} */
-    }, {
-      key: "RGB_WHITE",
-      get: function get() {
-        return {
-          r: 255,
-          g: 255,
-          b: 255
-        };
-      }
-
-      /**
-       * Convert a Scratch decimal color to a hex string, #RRGGBB.
-       * @param {number} decimal RGB color as a decimal.
-       * @return {string} RGB color as #RRGGBB hex string.
-       */
-    }, {
-      key: "decimalToHex",
-      value: function decimalToHex(decimal) {
-        if (decimal < 0) {
-          decimal += 0xFFFFFF + 1;
-        }
-        var hex = Number(decimal).toString(16);
-        hex = "#".concat('000000'.substr(0, 6 - hex.length)).concat(hex);
-        return hex;
-      }
-
-      /**
-       * Convert a Scratch decimal color to an RGB color object.
-       * @param {number} decimal RGB color as decimal.
-       * @return {RGBObject} rgb - {r: red [0,255], g: green [0,255], b: blue [0,255]}.
-       */
-    }, {
-      key: "decimalToRgb",
-      value: function decimalToRgb(decimal) {
-        var a = decimal >> 24 & 0xFF;
-        var r = decimal >> 16 & 0xFF;
-        var g = decimal >> 8 & 0xFF;
-        var b = decimal & 0xFF;
-        return {
-          r: r,
-          g: g,
-          b: b,
-          a: a > 0 ? a : 255
-        };
-      }
-
-      /**
-       * Convert a hex color (e.g., F00, #03F, #0033FF) to an RGB color object.
-       * CC-BY-SA Tim Down:
-       * https://stackoverflow.com/questions/5623838/rgb-to-hex-and-hex-to-rgb
-       * @param {!string} hex Hex representation of the color.
-       * @return {RGBObject} null on failure, or rgb: {r: red [0,255], g: green [0,255], b: blue [0,255]}.
-       */
-    }, {
-      key: "hexToRgb",
-      value: function hexToRgb(hex) {
-        var shorthandRegex = /^#?([a-f\d])([a-f\d])([a-f\d])$/i;
-        hex = hex.replace(shorthandRegex, function (m, r, g, b) {
-          return r + r + g + g + b + b;
-        });
-        var result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-        return result ? {
-          r: parseInt(result[1], 16),
-          g: parseInt(result[2], 16),
-          b: parseInt(result[3], 16)
-        } : null;
-      }
-
-      /**
-       * Convert an RGB color object to a hex color.
-       * @param {RGBObject} rgb - {r: red [0,255], g: green [0,255], b: blue [0,255]}.
-       * @return {!string} Hex representation of the color.
-       */
-    }, {
-      key: "rgbToHex",
-      value: function rgbToHex(rgb) {
-        return Color.decimalToHex(Color.rgbToDecimal(rgb));
-      }
-
-      /**
-       * Convert an RGB color object to a Scratch decimal color.
-       * @param {RGBObject} rgb - {r: red [0,255], g: green [0,255], b: blue [0,255]}.
-       * @return {!number} Number representing the color.
-       */
-    }, {
-      key: "rgbToDecimal",
-      value: function rgbToDecimal(rgb) {
-        return (rgb.r << 16) + (rgb.g << 8) + rgb.b;
-      }
-
-      /**
-      * Convert a hex color (e.g., F00, #03F, #0033FF) to a decimal color number.
-      * @param {!string} hex Hex representation of the color.
-      * @return {!number} Number representing the color.
-      */
-    }, {
-      key: "hexToDecimal",
-      value: function hexToDecimal(hex) {
-        return Color.rgbToDecimal(Color.hexToRgb(hex));
-      }
-
-      /**
-       * Convert an HSV color to RGB format.
-       * @param {HSVObject} hsv - {h: hue [0,360), s: saturation [0,1], v: value [0,1]}
-       * @return {RGBObject} rgb - {r: red [0,255], g: green [0,255], b: blue [0,255]}.
-       */
-    }, {
-      key: "hsvToRgb",
-      value: function hsvToRgb(hsv) {
-        var h = hsv.h % 360;
-        if (h < 0) h += 360;
-        var s = Math.max(0, Math.min(hsv.s, 1));
-        var v = Math.max(0, Math.min(hsv.v, 1));
-        var i = Math.floor(h / 60);
-        var f = h / 60 - i;
-        var p = v * (1 - s);
-        var q = v * (1 - s * f);
-        var t = v * (1 - s * (1 - f));
-        var r;
-        var g;
-        var b;
-        switch (i) {
-          default:
-          case 0:
-            r = v;
-            g = t;
-            b = p;
-            break;
-          case 1:
-            r = q;
-            g = v;
-            b = p;
-            break;
-          case 2:
-            r = p;
-            g = v;
-            b = t;
-            break;
-          case 3:
-            r = p;
-            g = q;
-            b = v;
-            break;
-          case 4:
-            r = t;
-            g = p;
-            b = v;
-            break;
-          case 5:
-            r = v;
-            g = p;
-            b = q;
-            break;
-        }
-        return {
-          r: Math.floor(r * 255),
-          g: Math.floor(g * 255),
-          b: Math.floor(b * 255)
-        };
-      }
-
-      /**
-       * Convert an RGB color to HSV format.
-       * @param {RGBObject} rgb - {r: red [0,255], g: green [0,255], b: blue [0,255]}.
-       * @return {HSVObject} hsv - {h: hue [0,360), s: saturation [0,1], v: value [0,1]}
-       */
-    }, {
-      key: "rgbToHsv",
-      value: function rgbToHsv(rgb) {
-        var r = rgb.r / 255;
-        var g = rgb.g / 255;
-        var b = rgb.b / 255;
-        var x = Math.min(Math.min(r, g), b);
-        var v = Math.max(Math.max(r, g), b);
-
-        // For grays, hue will be arbitrarily reported as zero. Otherwise, calculate
-        var h = 0;
-        var s = 0;
-        if (x !== v) {
-          var f = r === x ? g - b : g === x ? b - r : r - g;
-          var i = r === x ? 3 : g === x ? 5 : 1;
-          h = (i - f / (v - x)) * 60 % 360;
-          s = (v - x) / v;
-        }
-        return {
-          h: h,
-          s: s,
-          v: v
-        };
-      }
-
-      /**
-       * Linear interpolation between rgb0 and rgb1.
-       * @param {RGBObject} rgb0 - the color corresponding to fraction1 <= 0.
-       * @param {RGBObject} rgb1 - the color corresponding to fraction1 >= 1.
-       * @param {number} fraction1 - the interpolation parameter. If this is 0.5, for example, mix the two colors equally.
-       * @return {RGBObject} the interpolated color.
-       */
-    }, {
-      key: "mixRgb",
-      value: function mixRgb(rgb0, rgb1, fraction1) {
-        if (fraction1 <= 0) return rgb0;
-        if (fraction1 >= 1) return rgb1;
-        var fraction0 = 1 - fraction1;
-        return {
-          r: fraction0 * rgb0.r + fraction1 * rgb1.r,
-          g: fraction0 * rgb0.g + fraction1 * rgb1.g,
-          b: fraction0 * rgb0.b + fraction1 * rgb1.b
-        };
-      }
-    }]);
-  }();
-  color = Color;
-  return color;
-}
-
-var cast;
-var hasRequiredCast;
-function requireCast() {
-  if (hasRequiredCast) return cast;
-  hasRequiredCast = 1;
-  var Color = requireColor();
-
-  /**
-   * @fileoverview
-   * Utilities for casting and comparing Scratch data-types.
-   * Scratch behaves slightly differently from JavaScript in many respects,
-   * and these differences should be encapsulated below.
-   * For example, in Scratch, add(1, join("hello", world")) -> 1.
-   * This is because "hello world" is cast to 0.
-   * In JavaScript, 1 + Number("hello" + "world") would give you NaN.
-   * Use when coercing a value before computation.
-   */
-  var Cast = /*#__PURE__*/function () {
-    function Cast() {
-      _classCallCheck(this, Cast);
-    }
-    return _createClass(Cast, null, [{
-      key: "toNumber",
-      value:
-      /**
-       * Scratch cast to number.
-       * Treats NaN as 0.
-       * In Scratch 2.0, this is captured by `interp.numArg.`
-       * @param {*} value Value to cast to number.
-       * @return {number} The Scratch-casted number value.
-       */
-      function toNumber(value) {
-        // If value is already a number we don't need to coerce it with
-        // Number().
-        if (typeof value === 'number') {
-          // Scratch treats NaN as 0, when needed as a number.
-          // E.g., 0 + NaN -> 0.
-          if (Number.isNaN(value)) {
-            return 0;
-          }
-          return value;
-        }
-        var n = Number(value);
-        if (Number.isNaN(n)) {
-          // Scratch treats NaN as 0, when needed as a number.
-          // E.g., 0 + NaN -> 0.
-          return 0;
-        }
-        return n;
-      }
-
-      /**
-       * Scratch cast to boolean.
-       * In Scratch 2.0, this is captured by `interp.boolArg.`
-       * Treats some string values differently from JavaScript.
-       * @param {*} value Value to cast to boolean.
-       * @return {boolean} The Scratch-casted boolean value.
-       */
-    }, {
-      key: "toBoolean",
-      value: function toBoolean(value) {
-        // Already a boolean?
-        if (typeof value === 'boolean') {
-          return value;
-        }
-        if (typeof value === 'string') {
-          // These specific strings are treated as false in Scratch.
-          if (value === '' || value === '0' || value.toLowerCase() === 'false') {
-            return false;
-          }
-          // All other strings treated as true.
-          return true;
-        }
-        // Coerce other values and numbers.
-        return Boolean(value);
-      }
-
-      /**
-       * Scratch cast to string.
-       * @param {*} value Value to cast to string.
-       * @return {string} The Scratch-casted string value.
-       */
-    }, {
-      key: "toString",
-      value: function toString(value) {
-        return String(value);
-      }
-
-      /**
-       * Cast any Scratch argument to an RGB color array to be used for the renderer.
-       * @param {*} value Value to convert to RGB color array.
-       * @return {Array.<number>} [r,g,b], values between 0-255.
-       */
-    }, {
-      key: "toRgbColorList",
-      value: function toRgbColorList(value) {
-        var color = Cast.toRgbColorObject(value);
-        return [color.r, color.g, color.b];
-      }
-
-      /**
-       * Cast any Scratch argument to an RGB color object to be used for the renderer.
-       * @param {*} value Value to convert to RGB color object.
-       * @return {RGBOject} [r,g,b], values between 0-255.
-       */
-    }, {
-      key: "toRgbColorObject",
-      value: function toRgbColorObject(value) {
-        var color;
-        if (typeof value === 'string' && value.substring(0, 1) === '#') {
-          color = Color.hexToRgb(value);
-
-          // If the color wasn't *actually* a hex color, cast to black
-          if (!color) color = {
-            r: 0,
-            g: 0,
-            b: 0,
-            a: 255
-          };
-        } else {
-          color = Color.decimalToRgb(Cast.toNumber(value));
-        }
-        return color;
-      }
-
-      /**
-       * Determine if a Scratch argument is a white space string (or null / empty).
-       * @param {*} val value to check.
-       * @return {boolean} True if the argument is all white spaces or null / empty.
-       */
-    }, {
-      key: "isWhiteSpace",
-      value: function isWhiteSpace(val) {
-        return val === null || typeof val === 'string' && val.trim().length === 0;
-      }
-
-      /**
-       * Compare two values, using Scratch cast, case-insensitive string compare, etc.
-       * In Scratch 2.0, this is captured by `interp.compare.`
-       * @param {*} v1 First value to compare.
-       * @param {*} v2 Second value to compare.
-       * @returns {number} Negative number if v1 < v2; 0 if equal; positive otherwise.
-       */
-    }, {
-      key: "compare",
-      value: function compare(v1, v2) {
-        var n1 = Number(v1);
-        var n2 = Number(v2);
-        if (n1 === 0 && Cast.isWhiteSpace(v1)) {
-          n1 = NaN;
-        } else if (n2 === 0 && Cast.isWhiteSpace(v2)) {
-          n2 = NaN;
-        }
-        if (isNaN(n1) || isNaN(n2)) {
-          // At least one argument can't be converted to a number.
-          // Scratch compares strings as case insensitive.
-          var s1 = String(v1).toLowerCase();
-          var s2 = String(v2).toLowerCase();
-          if (s1 < s2) {
-            return -1;
-          } else if (s1 > s2) {
-            return 1;
-          }
-          return 0;
-        }
-        // Handle the special case of Infinity
-        if (n1 === Infinity && n2 === Infinity || n1 === -Infinity && n2 === -Infinity) {
-          return 0;
-        }
-        // Compare as numbers.
-        return n1 - n2;
-      }
-
-      /**
-       * Determine if a Scratch argument number represents a round integer.
-       * @param {*} val Value to check.
-       * @return {boolean} True if number looks like an integer.
-       */
-    }, {
-      key: "isInt",
-      value: function isInt(val) {
-        // Values that are already numbers.
-        if (typeof val === 'number') {
-          if (isNaN(val)) {
-            // NaN is considered an integer.
-            return true;
-          }
-          // True if it's "round" (e.g., 2.0 and 2).
-          return val === parseInt(val, 10);
-        } else if (typeof val === 'boolean') {
-          // `True` and `false` always represent integer after Scratch cast.
-          return true;
-        } else if (typeof val === 'string') {
-          // If it contains a decimal point, don't consider it an int.
-          return val.indexOf('.') < 0;
-        }
-        return false;
-      }
-    }, {
-      key: "LIST_INVALID",
-      get: function get() {
-        return 'INVALID';
-      }
-    }, {
-      key: "LIST_ALL",
-      get: function get() {
-        return 'ALL';
-      }
-
-      /**
-       * Compute a 1-based index into a list, based on a Scratch argument.
-       * Two special cases may be returned:
-       * LIST_ALL: if the block is referring to all of the items in the list.
-       * LIST_INVALID: if the index was invalid in any way.
-       * @param {*} index Scratch arg, including 1-based numbers or special cases.
-       * @param {number} length Length of the list.
-       * @param {boolean} acceptAll Whether it should accept "all" or not.
-       * @return {(number|string)} 1-based index for list, LIST_ALL, or LIST_INVALID.
-       */
-    }, {
-      key: "toListIndex",
-      value: function toListIndex(index, length, acceptAll) {
-        if (typeof index !== 'number') {
-          if (index === 'all') {
-            return acceptAll ? Cast.LIST_ALL : Cast.LIST_INVALID;
-          }
-          if (index === 'last') {
-            if (length > 0) {
-              return length;
-            }
-            return Cast.LIST_INVALID;
-          } else if (index === 'random' || index === 'any') {
-            if (length > 0) {
-              return 1 + Math.floor(Math.random() * length);
-            }
-            return Cast.LIST_INVALID;
-          }
-        }
-        index = Math.floor(Cast.toNumber(index));
-        if (index < 1 || index > length) {
-          return Cast.LIST_INVALID;
-        }
-        return index;
-      }
-    }]);
-  }();
-  cast = Cast;
-  return cast;
-}
-
-var castExports = requireCast();
-var Cast = /*@__PURE__*/getDefaultExportFromCjs(castExports);
+var Cast = Object.freeze({
+  toNumber: number,
+  toString: function toString(value) {
+    return String(value);
+  },
+  toRgbColorList: function toRgbColorList(value) {
+    if (typeof value === 'string' && value.startsWith('#')) return rgbFromHex(value);
+    var color = number(value) >>> 0;
+    return [color >> 16 & 0xff, color >> 8 & 0xff, color & 0xff];
+  }
+});
 
 var formatMessage$1 = {exports: {}};
 
@@ -2963,9 +2389,9 @@ function requireFormatMessage () {
 var formatMessageExports = requireFormatMessage();
 var defaultFormatMessage = /*@__PURE__*/getDefaultExportFromCjs(formatMessageExports);
 
-function _createForOfIteratorHelper$1(r, e) { var t = "undefined" != typeof Symbol && r[Symbol.iterator] || r["@@iterator"]; if (!t) { if (Array.isArray(r) || (t = _unsupportedIterableToArray$1(r)) || e) { t && (r = t); var _n = 0, F = function F() {}; return { s: F, n: function n() { return _n >= r.length ? { done: true } : { done: false, value: r[_n++] }; }, e: function e(r) { throw r; }, f: F }; } throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."); } var o, a = true, u = false; return { s: function s() { t = t.call(r); }, n: function n() { var r = t.next(); return a = r.done, r; }, e: function e(r) { u = true, o = r; }, f: function f() { try { a || null == t.return || t.return(); } finally { if (u) throw o; } } }; }
-function _unsupportedIterableToArray$1(r, a) { if (r) { if ("string" == typeof r) return _arrayLikeToArray$1(r, a); var t = {}.toString.call(r).slice(8, -1); return "Object" === t && r.constructor && (t = r.constructor.name), "Map" === t || "Set" === t ? Array.from(r) : "Arguments" === t || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t) ? _arrayLikeToArray$1(r, a) : void 0; } }
-function _arrayLikeToArray$1(r, a) { (null == a || a > r.length) && (a = r.length); for (var e = 0, n = Array(a); e < a; e++) n[e] = r[e]; return n; }
+function _createForOfIteratorHelper$3(r, e) { var t = "undefined" != typeof Symbol && r[Symbol.iterator] || r["@@iterator"]; if (!t) { if (Array.isArray(r) || (t = _unsupportedIterableToArray$3(r)) || e) { t && (r = t); var _n = 0, F = function F() {}; return { s: F, n: function n() { return _n >= r.length ? { done: true } : { done: false, value: r[_n++] }; }, e: function e(r) { throw r; }, f: F }; } throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."); } var o, a = true, u = false; return { s: function s() { t = t.call(r); }, n: function n() { var r = t.next(); return a = r.done, r; }, e: function e(r) { u = true, o = r; }, f: function f() { try { a || null == t.return || t.return(); } finally { if (u) throw o; } } }; }
+function _unsupportedIterableToArray$3(r, a) { if (r) { if ("string" == typeof r) return _arrayLikeToArray$3(r, a); var t = {}.toString.call(r).slice(8, -1); return "Object" === t && r.constructor && (t = r.constructor.name), "Map" === t || "Set" === t ? Array.from(r) : "Arguments" === t || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t) ? _arrayLikeToArray$3(r, a) : void 0; } }
+function _arrayLikeToArray$3(r, a) { (null == a || a > r.length) && (a = r.length); for (var e = 0, n = Array(a); e < a; e++) n[e] = r[e]; return n; }
 // scratch3-uiapduino / uiapduinoProcessor.js
 // Created by tarosay (2026)
 //
@@ -3382,7 +2808,7 @@ var COMMAND_TIMEOUT = 3000;
  */
 var UiapduinoProcessor = /*#__PURE__*/function () {
   function UiapduinoProcessor() {
-    _classCallCheck$1(this, UiapduinoProcessor);
+    _classCallCheck(this, UiapduinoProcessor);
     this.device = null;
     this.featureReportSize = FEATURE_REPORT_SIZE;
 
@@ -3452,7 +2878,7 @@ var UiapduinoProcessor = /*#__PURE__*/function () {
    *
    * @returns {boolean} open 済みなら true
    */
-  return _createClass$1(UiapduinoProcessor, [{
+  return _createClass(UiapduinoProcessor, [{
     key: "isTransportOpen",
     value: function isTransportOpen() {
       return Boolean(this.device && this.device.opened);
@@ -3943,7 +3369,7 @@ var UiapduinoProcessor = /*#__PURE__*/function () {
   }, {
     key: "_detectFeatureReportSize",
     value: function _detectFeatureReportSize(device) {
-      var _iterator = _createForOfIteratorHelper$1(device.collections || []),
+      var _iterator = _createForOfIteratorHelper$3(device.collections || []),
         _step;
       try {
         for (_iterator.s(); !(_step = _iterator.n()).done;) {
@@ -4055,7 +3481,7 @@ var UiapduinoProcessor = /*#__PURE__*/function () {
     key: "resetQueue",
     value: function resetQueue() {
       var dropped = this.queue.splice(0, this.queue.length);
-      var _iterator2 = _createForOfIteratorHelper$1(dropped),
+      var _iterator2 = _createForOfIteratorHelper$3(dropped),
         _step2;
       try {
         for (_iterator2.s(); !(_step2 = _iterator2.n()).done;) {
@@ -5213,6 +4639,384 @@ var SKETCH_BIN_SIZE = 12204;
  */
 var SKETCH_BIN_PROTOCOL_VERSION = 8;
 
+function _createForOfIteratorHelper$2(r, e) { var t = "undefined" != typeof Symbol && r[Symbol.iterator] || r["@@iterator"]; if (!t) { if (Array.isArray(r) || (t = _unsupportedIterableToArray$2(r)) || e) { t && (r = t); var _n = 0, F = function F() {}; return { s: F, n: function n() { return _n >= r.length ? { done: true } : { done: false, value: r[_n++] }; }, e: function e(r) { throw r; }, f: F }; } throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."); } var o, a = true, u = false; return { s: function s() { t = t.call(r); }, n: function n() { var r = t.next(); return a = r.done, r; }, e: function e(r) { u = true, o = r; }, f: function f() { try { a || null == t.return || t.return(); } finally { if (u) throw o; } } }; }
+function _unsupportedIterableToArray$2(r, a) { if (r) { if ("string" == typeof r) return _arrayLikeToArray$2(r, a); var t = {}.toString.call(r).slice(8, -1); return "Object" === t && r.constructor && (t = r.constructor.name), "Map" === t || "Set" === t ? Array.from(r) : "Arguments" === t || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t) ? _arrayLikeToArray$2(r, a) : void 0; } }
+function _arrayLikeToArray$2(r, a) { (null == a || a > r.length) && (a = r.length); for (var e = 0, n = Array(a); e < a; e++) n[e] = r[e]; return n; }
+var extensionPrefix = 'uiapduino_';
+function readInput(blocks, inputName, input) {
+  if (!input) return undefined;
+  // Primitive shadows can be stored inline by the live VM as [type, value]
+  // rather than as a block ID. Keep the array so literal() can inspect type.
+  if (Array.isArray(input) && (input[0] === 4 || input[0] === 10)) return input;
+  var reference = Array.isArray(input) ? input[1] : input.block;
+  if (typeof reference === 'string' && blocks[reference]) return blocks[reference];
+  var shadow = Array.isArray(input) ? input[2] : input.shadow;
+  if (typeof shadow === 'string' && blocks[shadow]) return blocks[shadow];
+  if (Array.isArray(input) && input.length > 1 && typeof input[1] !== 'string') return input[1];
+  return undefined;
+}
+function fieldValue(block, name) {
+  var _block$fields;
+  var field = (_block$fields = block.fields) === null || _block$fields === void 0 ? void 0 : _block$fields[name];
+  return Array.isArray(field) ? field[0] : field === null || field === void 0 ? void 0 : field.value;
+}
+function literal(block) {
+  var _fieldValue, _block$opcode;
+  if (!block) return undefined;
+  if (Array.isArray(block)) {
+    if (block[0] === 4 || block[0] === 10) return Number(block[1]);
+    return undefined;
+  }
+  if (block.opcode === 'math_number' || block.opcode === 'math_positive_number') return Number(fieldValue(block, 'NUM'));
+  if (block.opcode === 'text') return String((_fieldValue = fieldValue(block, 'TEXT')) !== null && _fieldValue !== void 0 ? _fieldValue : '');
+  if ((_block$opcode = block.opcode) !== null && _block$opcode !== void 0 && _block$opcode.startsWith("".concat(extensionPrefix, "menu_"))) {
+    var fields = Object.values(block.fields || {}).map(function (field) {
+      return Array.isArray(field) ? field[0] : field === null || field === void 0 ? void 0 : field.value;
+    });
+    if (fields.length === 1) return Number(fields[0]);
+  }
+  return undefined;
+}
+function describeWaitInput(raw, resolved) {
+  var describe = function describe(value) {
+    if (value === undefined) return 'undefined';
+    if (value === null) return 'null';
+    if (Array.isArray(value)) return JSON.stringify(value);
+    if (_typeof$1(value) !== 'object') return "".concat(_typeof$1(value), ":").concat(String(value));
+    return JSON.stringify({
+      opcode: value.opcode,
+      fields: value.fields,
+      block: value.block,
+      shadow: value.shadow,
+      keys: Object.keys(value)
+    });
+  };
+  return "\u5165\u529B=".concat(describe(raw), "; \u89E3\u6C7A=").concat(describe(resolved));
+}
+function issue(block, target, reason) {
+  var _block$opcode2, _block$id, _target$name;
+  var opcode = (_block$opcode2 = block === null || block === void 0 ? void 0 : block.opcode) !== null && _block$opcode2 !== void 0 ? _block$opcode2 : '(unknown)';
+  return {
+    blockId: (_block$id = block === null || block === void 0 ? void 0 : block.id) !== null && _block$id !== void 0 ? _block$id : '(unknown)',
+    blockName: (block === null || block === void 0 ? void 0 : block.name) || blockLabels[opcode] || opcode,
+    opcode: opcode,
+    target: (_target$name = target.name) !== null && _target$name !== void 0 ? _target$name : '(unnamed)',
+    reason: reason
+  };
+}
+var blockLabels = {
+  event_whenflagclicked: 'when green flag clicked',
+  control_forever: 'forever',
+  control_repeat: 'repeat',
+  control_wait: 'wait',
+  control_if: 'if',
+  control_if_else: 'if / else',
+  uiapduino_pinMode: 'set pin [PIN] to [MODE]',
+  uiapduino_digitalWrite: 'set digital pin [PIN] to [VALUE]',
+  uiapduino_digitalRead: 'digital pin [PIN] is on'
+};
+function projectTargetsFromRuntime(runtime) {
+  return (runtime.targets || []).map(function (target) {
+    var _target$getName, _target$sprite;
+    var blockContainer = target.blocks;
+    var name = ((_target$getName = target.getName) === null || _target$getName === void 0 ? void 0 : _target$getName.call(target)) || ((_target$sprite = target.sprite) === null || _target$sprite === void 0 ? void 0 : _target$sprite.name) || target.name || 'Stage';
+
+    // Prefer the Blocks accessors used by Scratch VM. This walks only blocks
+    // reachable from scripts, and avoids depending on its private _blocks map.
+    if (typeof (blockContainer === null || blockContainer === void 0 ? void 0 : blockContainer.getScripts) === 'function' && typeof (blockContainer === null || blockContainer === void 0 ? void 0 : blockContainer.getBlock) === 'function') {
+      var blocks = {};
+      var pending = _toConsumableArray(blockContainer.getScripts());
+      var visited = new Set();
+      while (pending.length) {
+        var id = pending.pop();
+        if (typeof id !== 'string' || visited.has(id)) continue;
+        visited.add(id);
+        var block = blockContainer.getBlock(id);
+        if (!block) continue;
+        blocks[id] = block;
+        if (typeof block.next === 'string') pending.push(block.next);
+        for (var _i = 0, _Object$values = Object.values(block.inputs || {}); _i < _Object$values.length; _i++) {
+          var input = _Object$values[_i];
+          if (Array.isArray(input)) {
+            if (typeof input[1] === 'string') pending.push(input[1]);
+            if (typeof input[2] === 'string') pending.push(input[2]);
+          } else {
+            if (typeof (input === null || input === void 0 ? void 0 : input.block) === 'string') pending.push(input.block);
+            if (typeof (input === null || input === void 0 ? void 0 : input.shadow) === 'string') pending.push(input.shadow);
+          }
+        }
+      }
+      return {
+        name: name,
+        blocks: blocks
+      };
+    }
+
+    // JSON fixtures and older VM versions may provide a plain block map.
+    // Keep the fallback confined to this frontend adapter.
+    return {
+      name: name,
+      blocks: (blockContainer === null || blockContainer === void 0 ? void 0 : blockContainer._blocks) || blockContainer || {}
+    };
+  });
+}
+function scratchToIR(targets) {
+  var errors = [];
+  var scripts = [];
+  var _iterator = _createForOfIteratorHelper$2(targets || []),
+    _step;
+  try {
+    var _loop = function _loop() {
+      var target = _step.value;
+      var blocks = target.blocks || {};
+      var topBlocks = Object.values(blocks).filter(function (block) {
+        return (block === null || block === void 0 ? void 0 : block.topLevel) && !block.parent;
+      });
+      var _iterator2 = _createForOfIteratorHelper$2(topBlocks),
+        _step2;
+      try {
+        for (_iterator2.s(); !(_step2 = _iterator2.n()).done;) {
+          var top = _step2.value;
+          // This extension command opens the builder; it is an editor action,
+          // not a program stack to compile. Xcratch may retain it as a
+          // top-level block after the user clicks it.
+          if (top.opcode === "".concat(extensionPrefix, "standaloneBuild")) continue;
+          if (top.opcode !== 'event_whenflagclicked') {
+            errors.push(issue(top, target, '初期版は緑の旗から始まるスクリプトのみ対応します。'));
+            continue;
+          }
+          var body = [];
+          var currentId = top.next;
+          var visited = new Set([top.id]);
+          var _loop2 = function _loop2() {
+              if (visited.has(currentId)) {
+                errors.push(issue(blocks[currentId], target, 'ブロック接続に循環があります。'));
+                return 0; // break
+              }
+              visited.add(currentId);
+              var block = blocks[currentId];
+              if (!block) {
+                errors.push(issue({
+                  id: currentId
+                }, target, '接続先ブロックが見つかりません。'));
+                return 0; // break
+              }
+              var input = function input(name) {
+                var _block$inputs;
+                return readInput(blocks, name, (_block$inputs = block.inputs) === null || _block$inputs === void 0 ? void 0 : _block$inputs[name]);
+              };
+              if (block.opcode === 'control_forever' || block.opcode === 'control_repeat') {
+                var substack = input('SUBSTACK');
+                var nested = parseSubstack(substack, blocks, target, errors);
+                if (block.opcode === 'control_forever') body.push({
+                  type: 'forever',
+                  body: nested,
+                  sourceBlockId: block.id
+                });else {
+                  var countBlock = input('TIMES');
+                  var count = literal(countBlock);
+                  if (!Number.isInteger(count) || count < 0) errors.push(issue(block, target, '繰り返し回数は0以上の整数リテラルにしてください。'));else body.push({
+                    type: 'repeat',
+                    count: count,
+                    body: nested,
+                    sourceBlockId: block.id
+                  });
+                }
+              } else {
+                var statement = parseStatement(block, input, target, errors);
+                if (statement) body.push(statement);
+              }
+              currentId = block.next;
+            },
+            _ret;
+          while (currentId) {
+            _ret = _loop2();
+            if (_ret === 0) break;
+          }
+          scripts.push({
+            event: 'greenFlag',
+            target: target.name || 'Stage',
+            sourceBlockId: top.id,
+            body: body
+          });
+        }
+      } catch (err) {
+        _iterator2.e(err);
+      } finally {
+        _iterator2.f();
+      }
+    };
+    for (_iterator.s(); !(_step = _iterator.n()).done;) {
+      _loop();
+    }
+  } catch (err) {
+    _iterator.e(err);
+  } finally {
+    _iterator.f();
+  }
+  if (scripts.length === 0 && errors.length === 0) errors.push({
+    blockId: '(project)',
+    opcode: '(none)',
+    target: '(project)',
+    reason: '緑の旗スクリプトがありません。'
+  });
+  if (scripts.length > 1) errors.push({
+    blockId: '(project)',
+    opcode: '(multiple-scripts)',
+    target: '(project)',
+    reason: '初期版は緑の旗スクリプト1本に対応します。'
+  });
+  return {
+    ir: {
+      version: 1,
+      scripts: scripts
+    },
+    errors: errors
+  };
+}
+function parseSubstack(first, blocks, target, errors) {
+  var body = [];
+  var visited = new Set();
+  var block = first;
+  while (block) {
+    if (visited.has(block.id)) {
+      errors.push(issue(block, target, '制御ブロック内に循環があります。'));
+      break;
+    }
+    visited.add(block.id);
+    var input = function input(name) {
+      var _block$inputs2;
+      return readInput(blocks, name, (_block$inputs2 = block.inputs) === null || _block$inputs2 === void 0 ? void 0 : _block$inputs2[name]);
+    };
+    if (block.opcode === 'control_forever' || block.opcode === 'control_repeat') {
+      var nested = parseSubstack(input('SUBSTACK'), blocks, target, errors);
+      if (block.opcode === 'control_forever') body.push({
+        type: 'forever',
+        body: nested,
+        sourceBlockId: block.id
+      });else {
+        var count = literal(input('TIMES'));
+        if (!Number.isInteger(count) || count < 0) errors.push(issue(block, target, '繰り返し回数は0以上の整数リテラルにしてください。'));else body.push({
+          type: 'repeat',
+          count: count,
+          body: nested,
+          sourceBlockId: block.id
+        });
+      }
+    } else {
+      var statement = parseStatement(block, input, target, errors);
+      if (statement) body.push(statement);
+    }
+    block = block.next ? blocks[block.next] : undefined;
+  }
+  return body;
+}
+function parseStatement(block, input, target, errors) {
+  var _block$opcode3;
+  var opcode = (_block$opcode3 = block.opcode) !== null && _block$opcode3 !== void 0 && _block$opcode3.startsWith(extensionPrefix) ? block.opcode.slice(extensionPrefix.length) : block.opcode;
+  if (opcode === 'pinMode' || opcode === 'digitalWrite') {
+    var _literal, _literal3;
+    var pin = (_literal = literal(input('PIN'))) !== null && _literal !== void 0 ? _literal : Number(fieldValue(block, 'PIN'));
+    if (pin !== 2) {
+      errors.push(issue(block, target, '初期ランタイムはUIAPduinoのD2/PC0だけを出力に使えます。'));
+      return null;
+    }
+    if (opcode === 'pinMode') {
+      var _literal2;
+      var mode = (_literal2 = literal(input('MODE'))) !== null && _literal2 !== void 0 ? _literal2 : Number(fieldValue(block, 'MODE'));
+      if (mode !== 1) errors.push(issue(block, target, 'D2は出力モード（1）のみ対応します。'));
+      return {
+        type: 'pinMode',
+        pin: 2,
+        mode: mode,
+        sourceBlockId: block.id
+      };
+    }
+    var value = (_literal3 = literal(input('VALUE'))) !== null && _literal3 !== void 0 ? _literal3 : Number(fieldValue(block, 'VALUE'));
+    if (value !== 0 && value !== 1) errors.push(issue(block, target, '出力値はHIGH (1)またはLOW (0)にしてください。'));
+    return {
+      type: 'digitalWrite',
+      pin: 2,
+      value: value,
+      sourceBlockId: block.id
+    };
+  }
+  if (opcode === 'control_wait') {
+    var _block$inputs3;
+    var rawDuration = (_block$inputs3 = block.inputs) === null || _block$inputs3 === void 0 ? void 0 : _block$inputs3.DURATION;
+    var durationBlock = input('DURATION');
+    var seconds = literal(durationBlock);
+    if (!Number.isFinite(seconds) || seconds < 0 || !Number.isSafeInteger(Math.round(seconds * 1000))) {
+      errors.push(issue(block, target, "\u5F85\u3061\u6642\u9593\u306F0\u4EE5\u4E0A\u3067\u3001\u30DF\u30EA\u79D2\u306B\u5909\u63DB\u3067\u304D\u308B\u6570\u5024\u30EA\u30C6\u30E9\u30EB\u306B\u3057\u3066\u304F\u3060\u3055\u3044\u3002\uFF08\u8A3A\u65AD: ".concat(describeWaitInput(rawDuration, durationBlock), "\uFF09")));
+    }
+    return {
+      type: 'wait',
+      seconds: seconds,
+      sourceBlockId: block.id
+    };
+  }
+  errors.push(issue(block, target, "\u672A\u5BFE\u5FDC\u30D6\u30ED\u30C3\u30AF ".concat(block.opcode, " \u306F\u30CD\u30A4\u30C6\u30A3\u30D6\u30B3\u30FC\u30C9\u3078\u5909\u63DB\u3067\u304D\u307E\u305B\u3093\u3002")));
+  return null;
+}
+
+function _createForOfIteratorHelper$1(r, e) { var t = "undefined" != typeof Symbol && r[Symbol.iterator] || r["@@iterator"]; if (!t) { if (Array.isArray(r) || (t = _unsupportedIterableToArray$1(r)) || e) { t && (r = t); var _n = 0, F = function F() {}; return { s: F, n: function n() { return _n >= r.length ? { done: true } : { done: false, value: r[_n++] }; }, e: function e(r) { throw r; }, f: F }; } throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."); } var o, a = true, u = false; return { s: function s() { t = t.call(r); }, n: function n() { var r = t.next(); return a = r.done, r; }, e: function e(r) { u = true, o = r; }, f: function f() { try { a || null == t.return || t.return(); } finally { if (u) throw o; } } }; }
+function _unsupportedIterableToArray$1(r, a) { if (r) { if ("string" == typeof r) return _arrayLikeToArray$1(r, a); var t = {}.toString.call(r).slice(8, -1); return "Object" === t && r.constructor && (t = r.constructor.name), "Map" === t || "Set" === t ? Array.from(r) : "Arguments" === t || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t) ? _arrayLikeToArray$1(r, a) : void 0; } }
+function _arrayLikeToArray$1(r, a) { (null == a || a > r.length) && (a = r.length); for (var e = 0, n = Array(a); e < a; e++) n[e] = r[e]; return n; }
+var indent = function indent(level) {
+  return '    '.repeat(level);
+};
+function generateC(ir) {
+  if (!ir || ir.version !== 1 || !Array.isArray(ir.scripts) || ir.scripts.length !== 1) {
+    throw new Error('単独動作のC生成は、緑の旗スクリプト1本のIRを必要とします。');
+  }
+  var script = ir.scripts[0];
+  if (script.event !== 'greenFlag') throw new Error('未対応の開始イベントです。');
+  var lines = ['/* Generated from Scratch IR v1. D2 maps to CH32V003 PC0. */', 'typedef unsigned int u32;', '#define REG32(address) (*(volatile u32 *)(address))', '#define RCC_APB2PCEN REG32(0x40021018u)', '#define GPIOC_CFGLR REG32(0x40011000u)', '#define GPIOC_BSHR REG32(0x40011010u)', '#define GPIOC_BCR REG32(0x40011014u)', '#define STK_CTLR REG32(0xE000F000u)', '#define STK_SR REG32(0xE000F004u)', '#define STK_CNTR REG32(0xE000F008u)', '#define STK_CMPR REG32(0xE000F010u)', '#define FLASH_KEYR REG32(0x40022004u)', '#define FLASH_STATR REG32(0x4002200Cu)', '#define FLASH_CTLR REG32(0x40022010u)', '#define FLASH_BOOT_MODEKEYR REG32(0x40022028u)', '#define PFIC_CFGR REG32(0xE000E048u)', '#define GPIOD_CFGLR REG32(0x40011400u)', '#define GPIOD_BCR REG32(0x40011414u)', '', 'static void uiap_wait_milliseconds(u32 milliseconds);', '', 'static void uiap_hold_usb_dm_low(void)', '{', '    RCC_APB2PCEN |= (1u << 5);', '    GPIOD_BCR = (1u << 4);', '    GPIOD_CFGLR = (GPIOD_CFGLR & ~(0xFu << 16)) | (1u << 16);', '}', '', 'static void uiap_system_reset(void)', '{', '    PFIC_CFGR = 0xBEEF0080u;', '    for (;;) { }', '}', '', 'static void uiap_enable_reset_to_bootloader(void)', '{', '    if (FLASH_STATR & (1u << 14)) {', '        uiap_hold_usb_dm_low();', '        uiap_wait_milliseconds(10u);', '        uiap_system_reset();', '    }', '    FLASH_KEYR = 0x45670123u;', '    FLASH_KEYR = 0xCDEF89ABu;', '    FLASH_BOOT_MODEKEYR = 0x45670123u;', '    FLASH_BOOT_MODEKEYR = 0xCDEF89ABu;', '    FLASH_STATR &= ~(1u << 14);', '    FLASH_STATR |= (1u << 14);', '    FLASH_CTLR |= (1u << 7);', '    uiap_hold_usb_dm_low();', '}', '', 'static void uiap_init(void)', '{', '    RCC_APB2PCEN |= (1u << 4);', '    GPIOC_BCR = 1u;', '    GPIOC_CFGLR = (GPIOC_CFGLR & ~0xFu) | 0x1u;', '}', '', 'static void uiap_d2_write(u32 value)', '{', '    if (value) GPIOC_BSHR = 1u;', '    else GPIOC_BCR = 1u;', '}', '', 'static void uiap_wait_milliseconds(u32 milliseconds);', '', 'static void uiap_wait_seconds(u32 seconds)', '{', '    while (seconds--) uiap_wait_milliseconds(1000u);', '}', '', 'static void uiap_wait_milliseconds(u32 milliseconds)', '{', '    if (!milliseconds) return;', '    STK_CTLR = 0u;', '    STK_CNTR = 0u;', '    STK_CMPR = 1000u; /* Reset default: 24 MHz HSI / 3 HCLK / 8 = 1 MHz; 1 ms */', '    STK_SR = 0u;', '    STK_CTLR = 0x9u; /* auto-reload and enable; clock is HCLK/8 */', '    while (milliseconds--) {', '        while ((STK_SR & 1u) == 0u) { }', '        STK_SR = 0u;', '    }', '    STK_CTLR = 0u;', '}', '', 'int main(void)', '{', '    uiap_enable_reset_to_bootloader();', '    uiap_init();'];
+  var _emit = function emit(nodes, level) {
+    var _iterator = _createForOfIteratorHelper$1(nodes || []),
+      _step;
+    try {
+      for (_iterator.s(); !(_step = _iterator.n()).done;) {
+        var node = _step.value;
+        if (node.type === 'pinMode') {
+          if (node.pin !== 2 || node.mode !== 1) throw new Error('C生成ではD2の出力モード（1）だけ対応します。');
+          continue; // uiap_init configures D2 once.
+        }
+        if (node.type === 'digitalWrite' && node.pin === 2 && (node.value === 0 || node.value === 1)) {
+          lines.push("".concat(indent(level), "uiap_d2_write(").concat(node.value, "u);"));
+        } else if (node.type === 'wait' && Number.isFinite(node.seconds) && node.seconds >= 0) {
+          var totalMs = Math.round(node.seconds * 1000);
+          var wholeSeconds = Math.floor(totalMs / 1000);
+          var remainderMs = totalMs % 1000;
+          if (wholeSeconds) lines.push("".concat(indent(level), "uiap_wait_seconds(").concat(wholeSeconds, "u);"));
+          if (remainderMs) lines.push("".concat(indent(level), "uiap_wait_milliseconds(").concat(remainderMs, "u);"));
+        } else if (node.type === 'repeat' && Number.isInteger(node.count) && node.count >= 0) {
+          var id = "repeat_".concat(safeId(node.sourceBlockId));
+          lines.push("".concat(indent(level), "for (u32 ").concat(id, " = 0; ").concat(id, " < ").concat(node.count, "u; ++").concat(id, ") {"));
+          _emit(node.body, level + 1);
+          lines.push("".concat(indent(level), "}"));
+        } else if (node.type === 'forever') {
+          lines.push("".concat(indent(level), "for (;;) {"));
+          _emit(node.body, level + 1);
+          lines.push("".concat(indent(level), "}"));
+        } else {
+          throw new Error("\u672A\u5BFE\u5FDCIR\u30CE\u30FC\u30C9: ".concat(node.type));
+        }
+      }
+    } catch (err) {
+      _iterator.e(err);
+    } finally {
+      _iterator.f();
+    }
+  };
+  _emit(script.body, 1);
+  lines.push('    return 0;', '}', '');
+  return lines.join('\n');
+}
+function safeId(value) {
+  return String(value || 'loop').replace(/[^A-Za-z0-9_]/g, '_');
+}
+
 function _createForOfIteratorHelper(r, e) { var t = "undefined" != typeof Symbol && r[Symbol.iterator] || r["@@iterator"]; if (!t) { if (Array.isArray(r) || (t = _unsupportedIterableToArray(r)) || e) { t && (r = t); var _n = 0, F = function F() {}; return { s: F, n: function n() { return _n >= r.length ? { done: true } : { done: false, value: r[_n++] }; }, e: function e(r) { throw r; }, f: F }; } throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."); } var o, a = true, u = false; return { s: function s() { t = t.call(r); }, n: function n() { var r = t.next(); return a = r.done, r; }, e: function e(r) { u = true, o = r; }, f: function f() { try { a || null == t.return || t.return(); } finally { if (u) throw o; } } }; }
 function _unsupportedIterableToArray(r, a) { if (r) { if ("string" == typeof r) return _arrayLikeToArray(r, a); var t = {}.toString.call(r).slice(8, -1); return "Object" === t && r.constructor && (t = r.constructor.name), "Map" === t || "Set" === t ? Array.from(r) : "Arguments" === t || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t) ? _arrayLikeToArray(r, a) : void 0; } }
 function _arrayLikeToArray(r, a) { (null == a || a > r.length) && (a = r.length); for (var e = 0, n = Array(a); e < a; e++) n[e] = r[e]; return n; }
@@ -5877,6 +5681,11 @@ var message = {
     'ja-Hira': 'かきこみちゅう です',
     en: 'already flashing'
   },
+  standaloneBuild: {
+    ja: '単独動作用 BIN を作る',
+    'ja-Hira': 'たんどくどうさよう BIN をつくる',
+    en: 'build standalone BIN'
+  },
   connect: {
     ja: 'UIAPduino につなぐ',
     'ja-Hira': 'UIAPduino につなぐ',
@@ -6246,7 +6055,7 @@ var message = {
 var Scratch3Uiapduino = /*#__PURE__*/function () {
   function Scratch3Uiapduino(runtime) {
     var _this = this;
-    _classCallCheck$1(this, Scratch3Uiapduino);
+    _classCallCheck(this, Scratch3Uiapduino);
     /**
      * The runtime instantiating this block package.
      * @type {Runtime}
@@ -6531,7 +6340,7 @@ var Scratch3Uiapduino = /*#__PURE__*/function () {
    *
    * @returns {Promise<void>} 離し終わったら resolve。失敗しても reject しない
    */
-  return _createClass$1(Scratch3Uiapduino, [{
+  return _createClass(Scratch3Uiapduino, [{
     key: "_releaseInput",
     value: function _releaseInput() {
       var _this2 = this;
@@ -7370,7 +7179,11 @@ var Scratch3Uiapduino = /*#__PURE__*/function () {
         // 書き込みは保守のための操作で、作品を作るのに使うものではない。
         // だから末尾に置く。同じ 2 つを、スケッチが噛み合わないときの
         // 説明の中にも出す (getInfo() の下の方)。
-        '---'].concat(_toConsumableArray(this._flashBlocks())),
+        '---', {
+          opcode: 'standaloneBuild',
+          text: this._getText('standaloneBuild'),
+          blockType: BlockType.COMMAND
+        }].concat(_toConsumableArray(this._flashBlocks())),
         menus: {
           MODE: {
             acceptReporters: true,
@@ -7647,6 +7460,62 @@ var Scratch3Uiapduino = /*#__PURE__*/function () {
       }).then(function (ok) {
         _this5._flashing = false;
         return ok;
+      });
+    }
+  }, {
+    key: "standaloneBuild",
+    value: function standaloneBuild() {
+      var popupUrl = new URL('./poc/ch32v003-wasm/standalone.html', extensionURL);
+      popupUrl.searchParams.set('toolchain', '../../wasm-toolchain/');
+      popupUrl.searchParams.set('parentOrigin', window.location.origin);
+      var popup = window.open(popupUrl.href, 'uiapduino-standalone', 'popup,width=980,height=800');
+      if (!popup) {
+        window.alert('単独動作ビルダーを開けません。ブラウザでこのサイトのポップアップを許可してください。');
+        return Promise.resolve(false);
+      }
+      var _scratchToIR = scratchToIR(projectTargetsFromRuntime(this.runtime)),
+        ir = _scratchToIR.ir,
+        errors = _scratchToIR.errors;
+      var source = '';
+      if (errors.length === 0) {
+        try {
+          source = generateC(ir);
+        } catch (error) {
+          errors.push({
+            blockId: '(generator)',
+            opcode: '(IR)',
+            target: '(project)',
+            reason: error.message
+          });
+        }
+      }
+      var expectedOrigin = popupUrl.origin;
+      return new Promise(function (resolve) {
+        var finished = false;
+        var cleanup = function cleanup() {
+          if (finished) return;
+          finished = true;
+          window.removeEventListener('message', onMessage);
+          clearTimeout(timeout);
+        };
+        var onMessage = function onMessage(event) {
+          var _event$data;
+          if (event.source !== popup || event.origin !== expectedOrigin || ((_event$data = event.data) === null || _event$data === void 0 ? void 0 : _event$data.type) !== 'uiapduino-standalone-ready') return;
+          popup.postMessage({
+            type: 'uiapduino-standalone-project',
+            source: source,
+            errors: errors,
+            scriptCount: ir.scripts.length
+          }, expectedOrigin);
+          cleanup();
+          resolve(errors.length === 0);
+        };
+        var timeout = setTimeout(function () {
+          cleanup();
+          if (!popup.closed) popup.close();
+          resolve(false);
+        }, 15000);
+        window.addEventListener('message', onMessage);
       });
     }
 

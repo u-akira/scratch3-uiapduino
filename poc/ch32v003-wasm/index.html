@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CH32V003 Wasm Compiler PoC</title>
+  <style>
+    :root { color-scheme: light dark; font: 15px/1.5 system-ui, sans-serif; }
+    body { max-width: 960px; margin: 2rem auto; padding: 0 1rem; }
+    textarea { box-sizing: border-box; width: 100%; min-height: 21rem; font: 13px/1.45 ui-monospace, monospace; }
+    button, a.download { padding: .55rem .9rem; margin: .3rem .4rem .3rem 0; }
+    pre { min-height: 5rem; padding: .8rem; overflow: auto; background: color-mix(in srgb, CanvasText 8%, Canvas); }
+    #result { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .5rem; }
+    #result div { border: 1px solid gray; border-radius: .4rem; padding: .6rem; }
+    .ok { color: #16803c; }
+    .error { color: #c33; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>CH32V003 Wasm Compiler PoC</h1>
+  <p>Compiles freestanding C to RV32EC/ILP32E ELF and raw BIN in a Web Worker. It does not connect to or flash a board.</p>
+  <label for="source">C source</label>
+  <textarea id="source" spellcheck="false" aria-label="C source"></textarea>
+  <p><button id="compile">Compile in browser</button><a id="download" class="download" hidden>Download firmware.bin</a></p>
+  <div id="result" aria-live="polite"></div>
+  <h2>Build log</h2>
+  <pre id="log" aria-live="polite">Loading example source…</pre>
+  <script>
+    const sourceBox = document.querySelector('#source');
+    const logBox = document.querySelector('#log');
+    const resultBox = document.querySelector('#result');
+    const compileButton = document.querySelector('#compile');
+    const downloadLink = document.querySelector('#download');
+    let worker;
+    let binUrl;
+
+    function showLog(message) {
+      logBox.textContent += `${message}\n`;
+      logBox.scrollTop = logBox.scrollHeight;
+    }
+
+    const example = new URLSearchParams(location.search).get('source') || './src/main-scratch-blink.c';
+    fetch(example).then(response => {
+      if (!response.ok) throw new Error(`Source fetch failed: ${response.status}`);
+      return response.text();
+    }).then(source => {
+      sourceBox.value = source;
+      logBox.textContent = 'Ready. First compile downloads/instantiates the local Wasm modules.';
+    }).catch(error => {
+      logBox.textContent = error.message;
+    });
+
+    compileButton.addEventListener('click', () => {
+      if (binUrl) URL.revokeObjectURL(binUrl);
+      downloadLink.hidden = true;
+      resultBox.replaceChildren();
+      logBox.textContent = '';
+      compileButton.disabled = true;
+      worker?.terminate();
+      worker = new Worker('./worker.js');
+      worker.onmessage = event => {
+        const data = event.data;
+        if (data.type === 'log') {
+          showLog(data.message);
+        } else if (data.type === 'error') {
+          showLog(data.message);
+          logBox.className = 'error';
+          compileButton.disabled = false;
+          worker.terminate();
+        } else if (data.type === 'result') {
+          const {report} = data;
+          const values = [
+            ['Flash', `${report.flashBytes} / 16384 bytes`],
+            ['RAM + reserved stack', `${report.ramBytes} + ${report.stackBytes} = ${report.ramTotalBytes} / 2048 bytes`],
+            ['ELF / BIN', `${report.elfBytes} / ${report.binBytes} bytes`],
+            ['ELF flags', `${report.elfFlags} (RVC + RVE)`],
+            ['Load range', `${report.loadStart}–${report.loadEnd}`],
+            ['Compile + module startup', `${report.totalMs} ms`],
+            ['Within target limits', `${report.addressesFit && report.underFlashLimit && report.underRamLimit}`]
+          ];
+          for (const [label, value] of values) {
+            const card = document.createElement('div');
+            card.textContent = `${label}: ${value}`;
+            resultBox.append(card);
+          }
+          binUrl = URL.createObjectURL(new Blob([data.bin], {type: 'application/octet-stream'}));
+          downloadLink.href = binUrl;
+          downloadLink.download = 'firmware.bin';
+          downloadLink.hidden = false;
+          logBox.className = 'ok';
+          showLog(`Build succeeded. ELF machine ${report.machine}; execution entry uses the 0x00000000 Flash alias (raw BIN is programmed at 0x08000000).`);
+          showLog(`Sections: ${JSON.stringify(report.sections)}.`);
+          showLog(`Module init (ms): ${JSON.stringify(report.toolInitMs)}.`);
+          compileButton.disabled = false;
+          worker.terminate();
+        }
+      };
+      worker.onerror = event => {
+        showLog(event.message || 'Worker failed.');
+        logBox.className = 'error';
+        compileButton.disabled = false;
+        worker.terminate();
+      };
+      worker.postMessage({type: 'compile', source: sourceBox.value});
+    });
+  </script>
+</body>
+</html>

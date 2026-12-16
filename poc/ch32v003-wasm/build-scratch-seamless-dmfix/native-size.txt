@@ -1,0 +1,9 @@
+C:\Users\work\vibe-coding\scratch3-uiapduino\poc\ch32v003-wasm\build-scratch-seamless-dmfix\native.elf  :
+section               size        addr
+.text                  352           0
+.data                    0   536870912
+.bss                     0   536870912
+.riscv.attributes       40           0
+Total                  392
+
+

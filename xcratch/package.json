@@ -7,10 +7,13 @@
   "scripts": {
     "setup-dev": "node ./scripts/setup-dev.mjs",
     "sync-block": "node ./scripts/sync-block.mjs",
+    "build:module": "npm run sync-block && rollup -c ./scripts/rollup.config.mjs",
+    "verify:module": "node ./scripts/verify-module.mjs",
     "embed-bin": "node ./scripts/embed-bin.mjs",
     "prebuild": "npm run sync-block",
     "build": "rollup -c ./scripts/rollup.config.mjs",
     "postbuild": "node ./scripts/publish-docs.mjs",
+    "publish:wasm-assets": "node ./scripts/publish-wasm-assets.mjs",
     "prewatch": "npm run sync-block",
     "watch": "rollup -c ./scripts/rollup.config.mjs --watch"
   },

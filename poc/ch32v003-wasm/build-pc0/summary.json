@@ -1,0 +1,53 @@
+{
+  "target": "CH32V003 / rv32ec / ilp32e",
+  "flags": [
+    "-march=rv32ec",
+    "-mabi=ilp32e",
+    "-Oz",
+    "-ffreestanding",
+    "-fno-builtin",
+    "-fno-stack-protector",
+    "-ffunction-sections",
+    "-fdata-sections",
+    "-msmall-data-limit=0"
+  ],
+  "timingsMs": {
+    "nativeMs": 653.6,
+    "wasm-init-cc1": 141.7,
+    "wasmCompileMs": 610.1,
+    "wasm-init-riscv-as": 14440.2,
+    "wasm-init-riscv-ld": 16.6,
+    "wasmLinkMs": 22.4,
+    "wasm-init-riscv-objcopy": 15.3,
+    "wasm-init-riscv-size": 23.7
+  },
+  "assets": {
+    "releaseArchiveBytes": 64374131,
+    "browserModulesJsAndWasmBytes": 39093927,
+    "browserModules": [
+      "cc1",
+      "riscv-as",
+      "riscv-ld",
+      "riscv-objcopy",
+      "riscv-size"
+    ]
+  },
+  "outputs": {
+    "native": {
+      "elfBytes": 5012,
+      "binBytes": 148,
+      "elfSha256": "8f8628a814583d79f03ef4c3623f82ae90449cd04449928411da197292f5395c",
+      "binSha256": "02756b11c44f9c83eb0c3dee75ca9074de79b4272ed95d6f35a0d86a2eb26a3c"
+    },
+    "wasm": {
+      "elfBytes": 5020,
+      "binBytes": 156,
+      "elfSha256": "c99d20e1631258cf523e04bb6b62094a43414d0c7cc48771fefcd056d6e3edbd",
+      "binSha256": "b769f1470a737aae7188408461e2c8fa8e3cc2890a3b858683f72ea56eef16be"
+    },
+    "elfBytesEqual": false,
+    "binBytesEqual": false
+  },
+  "wasmSize": "/wasm.elf  :\nsection             size        addr\n.text                156   134217728\n.data                  0   536870912\n.bss                   0   536870912\n.riscv.attributes     40           0\nTotal                196\n\n",
+  "nativeSize": "C:\\Users\\work\\vibe-coding\\scratch3-uiapduino\\poc\\ch32v003-wasm\\build-pc0\\native.elf  :\nsection               size        addr\n.text                  148   134217728\n.data                    0   536870912\n.bss                     0   536870912\n.riscv.attributes       40           0\nTotal                  188\n\n\n"
+}

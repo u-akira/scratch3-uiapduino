@@ -20,10 +20,11 @@ const projectDir = process.cwd();
 const srcDir = path.resolve(projectDir, '../scratch-vm/src/extensions/scratch3_uiapduino');
 const dstDir = path.resolve(projectDir, 'src/vm/extensions/block');
 
-// ⚠ 拡張本体が読むファイルを増やしたら、ここにも足すこと。
+// ⚠ 拡張本体が読むトップレベルファイルを増やしたら、ここにも足すこと。
 //   足さないと複製されず、rollup が解決できずにビルドが落ちる。
 //   sketchBin.js は embed-bin.mjs の生成物。
-const files = ['index.js', 'uiapduinoProcessor.js', 'rv003usbFlasher.js', 'sketchBin.js'];
+const files = ['index.js', 'uiapduinoProcessor.js', 'rv003usbFlasher.js', 'sketchBin.js', 'extension-compat.mjs'];
+const directories = ['standalone'];
 
 if (!fs.existsSync(srcDir)) {
     console.error(`拡張本体が見つかりません: ${srcDir}`);
@@ -39,4 +40,14 @@ files.forEach(name => {
     }
     fs.copySync(from, path.resolve(dstDir, name));
     console.log(`コピー: ${name}`);
+});
+
+directories.forEach(name => {
+    const from = path.resolve(srcDir, name);
+    if (!fs.existsSync(from)) {
+        console.error(`拡張ディレクトリが見つかりません: ${from}`);
+        process.exit(1);
+    }
+    fs.copySync(from, path.resolve(dstDir, name));
+    console.log(`コピー: ${name}/`);
 });

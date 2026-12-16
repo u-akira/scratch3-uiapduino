@@ -12,9 +12,7 @@
 //
 //   この形式にしたことで、extension-support/extension-manager.js からの取り込みが
 //   require('...').default になっている。戻すならあちらも直すこと。
-import ArgumentType from '../../extension-support/argument-type';
-import BlockType from '../../extension-support/block-type';
-import Cast from '../../util/cast';
+import Cast, {ArgumentType, BlockType} from './extension-compat.mjs';
 import defaultFormatMessage from 'format-message';
 
 import UiapduinoProcessor, {
@@ -29,6 +27,8 @@ import rv003usbFlasher from './rv003usbFlasher';
 import {
     SKETCH_BIN_BASE64, SKETCH_BIN_SIZE, SKETCH_BIN_PROTOCOL_VERSION
 } from './sketchBin';
+import {projectTargetsFromRuntime, scratchToIR} from './standalone/scratch-frontend.mjs';
+import {generateC} from './standalone/c-generator.mjs';
 
 /**
  * 表示中の言語を知るための formatMessage。
@@ -678,6 +678,11 @@ const message = {
         ja: '書き込み中です',
         'ja-Hira': 'かきこみちゅう です',
         en: 'already flashing'
+    },
+    standaloneBuild: {
+        ja: '単独動作用 BIN を作る',
+        'ja-Hira': 'たんどくどうさよう BIN をつくる',
+        en: 'build standalone BIN'
     },
     connect: {
         ja: 'UIAPduino につなぐ',
@@ -2234,6 +2239,11 @@ class Scratch3Uiapduino {
                 // だから末尾に置く。同じ 2 つを、スケッチが噛み合わないときの
                 // 説明の中にも出す (getInfo() の下の方)。
                 '---',
+                {
+                    opcode: 'standaloneBuild',
+                    text: this._getText('standaloneBuild'),
+                    blockType: BlockType.COMMAND
+                },
                 ...this._flashBlocks()
             ],
             menus: {
@@ -2477,6 +2487,53 @@ class Scratch3Uiapduino {
                 this._flashing = false;
                 return ok;
             });
+    }
+
+    standaloneBuild () {
+        const popupUrl = new URL('./poc/ch32v003-wasm/standalone.html', extensionURL);
+        popupUrl.searchParams.set('toolchain', '../../wasm-toolchain/');
+        popupUrl.searchParams.set('parentOrigin', window.location.origin);
+        const popup = window.open(popupUrl.href, 'uiapduino-standalone', 'popup,width=980,height=800');
+        if (!popup) {
+            window.alert('単独動作ビルダーを開けません。ブラウザでこのサイトのポップアップを許可してください。');
+            return Promise.resolve(false);
+        }
+        const {ir, errors} = scratchToIR(projectTargetsFromRuntime(this.runtime));
+        let source = '';
+        if (errors.length === 0) {
+            try {
+                source = generateC(ir);
+            } catch (error) {
+                errors.push({blockId: '(generator)', opcode: '(IR)', target: '(project)', reason: error.message});
+            }
+        }
+        const expectedOrigin = popupUrl.origin;
+        return new Promise(resolve => {
+            let finished = false;
+            const cleanup = () => {
+                if (finished) return;
+                finished = true;
+                window.removeEventListener('message', onMessage);
+                clearTimeout(timeout);
+            };
+            const onMessage = event => {
+                if (event.source !== popup || event.origin !== expectedOrigin || event.data?.type !== 'uiapduino-standalone-ready') return;
+                popup.postMessage({
+                    type: 'uiapduino-standalone-project',
+                    source,
+                    errors,
+                    scriptCount: ir.scripts.length
+                }, expectedOrigin);
+                cleanup();
+                resolve(errors.length === 0);
+            };
+            const timeout = setTimeout(() => {
+                cleanup();
+                if (!popup.closed) popup.close();
+                resolve(false);
+            }, 15000);
+            window.addEventListener('message', onMessage);
+        });
     }
 
     /**

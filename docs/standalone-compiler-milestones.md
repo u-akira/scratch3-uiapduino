@@ -1,0 +1,40 @@
+# UIAPduino standalone compiler milestones
+
+Status as of 2026-12-16. This file is a review snapshot for external technical review.
+
+| Milestone | Status | Evidence / limits |
+|---|---|---|
+| M0: feasibility and toolchain | Complete | Browser Wasm toolchain builds RV32EC / ILP32E ELF and raw BIN. Toolchain redistribution terms remain unresolved. |
+| M1: standalone GPIO runtime | Complete | CH32V003 Flash alias `0x00000000`; physical write address `0x08000000`; GPIO D2/PC0 standalone behavior verified on hardware. |
+| M2: Scratch blocks to C | Complete for initial subset | Green flag, GPIO output, literal waits, repeat and forever supported. Unsupported blocks are reported; variables, conditionals and general expressions remain future work. |
+| M3: browser build and local Xcratch extension | Implemented; deployment limits remain | Xcratch extension module builds separately from Scratch VM. Local browser integration was tested. Public Xcratch loader/popup compatibility and legal redistribution of Wasm assets still need review. |
+| M4: WebHID flash and recovery | Complete for existing workflow | Flash/write verification and restore of stock firmware were confirmed on hardware. No automatic flash on page load. |
+| M5: UIAPduino V1.4 seamless switch | Hardware verified | User confirmed that a 380-byte candidate using PD4 successfully entered B803 after reset. V1.3 PD3 images did not. Exact bootloader binary/build remains unidentified. |
+| M6: Scratch wait timing | Corrected; user verified | Prior 1 s wait measured about 3 s. Reset clock is 24 MHz HSI divided by 3 to HCLK=8 MHz; SysTick HCLK/8 is 1 MHz. Compare changed 3000→1000. User reports interval is now about 1 s. |
+| M7: NeoPixel generation and runtime | Not started / unverified | No NeoPixel hardware available; driver and waveform behavior remain to be validated. |
+
+## Current verified firmware candidate
+
+- Wasm BIN: `poc/ch32v003-wasm/build-scratch-seamless-v14-timing/wasm.bin`
+- Size: 376 bytes
+- SHA-256: `77f60495fa692a72a2d84e13bb529258092a40cc27f399f76250d0a4de710ebd`
+- ELF entry: `0x00000000`; `.text`: 376 bytes; static RAM: 0 bytes; reserved stack: 512 bytes
+- Built with RV32EC / ILP32E. Disassembly confirms STK compare 1000 and PD4 D− handling.
+- User reported the roughly 1 second LED interval after flashing. This exact hash has not been reported back as flashed; the hardware timing observation is user-reported and the binary build/hash is locally verified.
+
+## Open milestones / decisions
+
+1. Confirm the exact 376-byte timing-corrected candidate hash was the one flashed for the 1-second observation.
+2. Inspect and document all block coverage, type/coercion semantics, and task scheduling limits before expanding beyond one script.
+3. Confirm Wasm toolchain and generated assets can be redistributed under their upstream licenses, or define a compliant local/offline delivery route.
+4. Validate Xcratch public-loader behavior and extension data handoff without modifying Scratch VM/Xcratch core.
+5. Implement and test NeoPixel IR/C runtime on hardware when the LED strip is available.
+6. Define safe recovery UX for workshops, including reset-to-B803 and stock firmware restore.
+
+## Suggested next sequence
+
+1. Verify the actual flashed timing-corrected image hash.
+2. Have ChatGPT review this milestone file and `docs/standalone-compiler-design.md`, with special attention to reset clock assumptions, bootloader V1.4 compatibility, and compiler redistribution terms.
+3. Close license and deployment decisions before public asset distribution.
+4. Add NeoPixel support after obtaining hardware; preserve GPIO build and restore workflow.
+5. Expand Scratch block support incrementally, retaining fail-closed reporting for unsupported blocks.

@@ -1,0 +1,36 @@
+<!doctype html>
+<html><meta charset="utf-8"><title>Wasm browser compile smoke</title>
+<pre id="result">running</pre>
+<script>
+const result = document.querySelector('#result');
+(async () => {
+  const source = await (await fetch('./src/main-scratch-blink.c')).text();
+  const worker = new Worker('./worker.js');
+  worker.onmessage = event => {
+    if (event.data.type === 'log') result.textContent += `\n${event.data.message}`;
+    else if (event.data.type === 'error') {
+      result.textContent += `\nERROR: ${event.data.message}`;
+      result.dataset.status = 'error';
+      worker.terminate();
+    } else if (event.data.type === 'result') {
+      result.textContent += `\nSUCCESS ${JSON.stringify(event.data.report)}`;
+      result.dataset.status = 'success';
+      worker.terminate();
+    }
+  };
+  worker.onerror = event => {
+    result.textContent += `\nERROR: ${event.message}`;
+    result.dataset.status = 'error';
+    worker.terminate();
+  };
+  worker.postMessage({type: 'compile', source});
+})().catch(error => {
+  result.textContent += `\nERROR: ${error.message}`;
+  result.dataset.status = 'error';
+});
+</script><script>
+const waitForBuild = setInterval(() => {
+  if (document.querySelector('#result').dataset.status) clearInterval(waitForBuild);
+}, 250);
+document.body.dataset.scriptRan = 'yes';
+</script></html>

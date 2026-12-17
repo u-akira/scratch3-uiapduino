@@ -118,10 +118,11 @@ export function scratchToIR(targets) {
         const blocks = target.blocks || {};
         const topBlocks = Object.values(blocks).filter(block => block?.topLevel && !block.parent);
         for (const top of topBlocks) {
-            // This extension command opens the builder; it is an editor action,
-            // not a program stack to compile. Xcratch may retain it as a
-            // top-level block after the user clicks it.
-            if (top.opcode === `${extensionPrefix}standaloneBuild`) continue;
+            // Scratch's getScripts() also returns loose top-level command and
+            // reporter blocks. They are not executable scripts and can include
+            // extension controls such as connect/flash or management commands.
+            // Only event hats define script entry points for standalone builds.
+            if (!isEventHat(top.opcode)) continue;
             if (top.opcode !== 'event_whenflagclicked') {
                 errors.push(issue(top, target, '初期版は緑の旗から始まるスクリプトのみ対応します。'));
                 continue;
@@ -163,6 +164,10 @@ export function scratchToIR(targets) {
     if (scripts.length === 0 && errors.length === 0) errors.push({blockId: '(project)', opcode: '(none)', target: '(project)', reason: '緑の旗スクリプトがありません。'});
     if (scripts.length > 1) errors.push({blockId: '(project)', opcode: '(multiple-scripts)', target: '(project)', reason: '初期版は緑の旗スクリプト1本に対応します。'});
     return {ir: {version: 1, scripts}, errors};
+}
+
+function isEventHat(opcode) {
+    return typeof opcode === 'string' && (opcode.startsWith('event_') || opcode === 'control_start_as_clone');
 }
 
 function parseSubstack(first, blocks, target, errors) {

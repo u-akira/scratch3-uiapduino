@@ -10,8 +10,8 @@ const servedRoots = new Map([
 ]);
 const exactFiles = new Map([
     ['/poc/ch32v003-wasm/', path.resolve(repositoryRoot, 'poc/ch32v003-wasm/index.html')],
-    ['/uiapduino.mjs', path.resolve(repositoryRoot, 'docs/uiapduino.mjs')],
-    ['/uiapduino.mjs.map', path.resolve(repositoryRoot, 'docs/uiapduino.mjs.map')],
+    ['/uiapduino.mjs', path.resolve(repositoryRoot, 'xcratch/dist/uiapduino.mjs')],
+    ['/uiapduino.mjs.map', path.resolve(repositoryRoot, 'xcratch/dist/uiapduino.mjs.map')],
     ['/poc/ch32v003-wasm/rv003usbFlasher.js', path.resolve(repositoryRoot, 'scratch-vm/src/extensions/scratch3_uiapduino/rv003usbFlasher.js')],
     ['/ScratchUiapduino.ino.bin', path.resolve(repositoryRoot, 'sketches/ScratchUiapduino.ino.bin')]
 ]);

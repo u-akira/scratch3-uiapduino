@@ -1,6 +1,8 @@
+const workerConfig = self.UIAPDUINO_WORKER_CONFIG || {};
+const assetBaseUrl = new URL(workerConfig.assetBaseUrl || './', self.location.href);
 const toolchainUrl = new URL(
-    new URLSearchParams(self.location.search).get('toolchain') || '../../.poc/wasm-toolchain/',
-    self.location.href
+    workerConfig.toolchainUrl || new URLSearchParams(self.location.search).get('toolchain') || '../../.poc/wasm-toolchain/',
+    assetBaseUrl
 );
 const wasmFilename = {
     cc1: 'cc1.wasm',
@@ -106,8 +108,8 @@ async function compile(source) {
         '-msmall-data-limit=0', '-o', '/main.s', '/main.c'
     ], 'C compile failed');
     const asm = c.module.FS.readFile('/main.s');
-    const startupResponse = await fetch(new URL('./src/startup.s', self.location.href));
-    const linkerResponse = await fetch(new URL('./linker.ld', self.location.href));
+    const startupResponse = await fetch(new URL('./src/startup.s', assetBaseUrl));
+    const linkerResponse = await fetch(new URL('./linker.ld', assetBaseUrl));
     if (!startupResponse.ok || !linkerResponse.ok) throw new Error('Could not fetch startup or linker script.');
     const startup = new TextEncoder().encode(await startupResponse.text());
     const linker = new TextEncoder().encode(await linkerResponse.text());

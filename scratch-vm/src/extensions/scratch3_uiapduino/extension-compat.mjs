@@ -17,6 +17,7 @@ export const ArgumentType = Object.freeze({
 
 export const BlockType = Object.freeze({
     BOOLEAN: 'Boolean',
+    BUTTON: 'button',
     COMMAND: 'command',
     HAT: 'hat',
     LOOP: 'loop',

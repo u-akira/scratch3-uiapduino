@@ -1034,6 +1034,13 @@ static void doMouse(uint8_t cmd, const uint8_t *buf) {
 }
 
 void setup() {
+  // Keep the V1.4 reset-to-bootloader path available after restoring this
+  // normal Scratch firmware. On reset, the latched BOOT_MODE flag makes the
+  // application request the bootloader before USB/HID initialization.
+  if (FLASH->STATR & (1 << 14)) NVIC_SystemReset();
+  SystemReset_StartMode(Start_Mode_BOOT);
+  pinMode(PD4, OUTPUT);
+
   WebHID.begin();
   Keyboard.begin();
   Mouse.begin();

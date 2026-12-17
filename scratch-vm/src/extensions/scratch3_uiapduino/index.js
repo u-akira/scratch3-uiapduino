@@ -27,8 +27,8 @@ import rv003usbFlasher from './rv003usbFlasher';
 import {
     SKETCH_BIN_BASE64, SKETCH_BIN_SIZE, SKETCH_BIN_PROTOCOL_VERSION
 } from './sketchBin';
-import {projectTargetsFromRuntime, scratchToIR} from './standalone/scratch-frontend.mjs';
-import {generateC} from './standalone/c-generator.mjs';
+import {compileProjectInBrowser, formatBlockErrors, sha256Hex, sourceForProject} from './standalone/browser-compiler.mjs';
+import FirmwareOperationDialog from './standalone/firmware-operation-dialog.mjs';
 
 /**
  * 表示中の言語を知るための formatMessage。
@@ -680,9 +680,14 @@ const message = {
         en: 'already flashing'
     },
     standaloneBuild: {
-        ja: '単独動作用 BIN を作る',
+        ja: '単独動作用に書き込む',
         'ja-Hira': 'たんどくどうさよう BIN をつくる',
-        en: 'build standalone BIN'
+        en: 'Write standalone firmware'
+    },
+    standaloneRestore: {
+        ja: 'Scratch制御に戻す',
+        'ja-Hira': 'Scratchせいぎょにもどす',
+        en: 'Return to Scratch control'
     },
     connect: {
         ja: 'UIAPduino につなぐ',
@@ -1299,6 +1304,8 @@ class Scratch3Uiapduino {
          * @type {boolean}
          */
         this._flashing = false;
+        this._standaloneStatus = '';
+        this._firmwareOperationDialog = null;
 
         /**
          * 「書き込みの ようす」が返すもの。文言のキーと、割合 (要らなければ null)。
@@ -2240,9 +2247,14 @@ class Scratch3Uiapduino {
                 // 説明の中にも出す (getInfo() の下の方)。
                 '---',
                 {
-                    opcode: 'standaloneBuild',
+                    opcode: 'openStandaloneBuild',
+                    blockType: BlockType.COMMAND,
                     text: this._getText('standaloneBuild'),
-                    blockType: BlockType.COMMAND
+                },
+                {
+                    opcode: 'openFirmwareRestore',
+                    blockType: BlockType.COMMAND,
+                    text: this._getText('standaloneRestore')
                 },
                 ...this._flashBlocks()
             ],
@@ -2470,6 +2482,7 @@ class Scratch3Uiapduino {
      * @returns {Promise<boolean>} 焼けたら true
      */
     flashSketch () {
+        this._standaloneStatus = '';
         if (this._flashing) {
             this._setFlashState('flashBusy', null);
             return Promise.resolve(false);
@@ -2489,51 +2502,61 @@ class Scratch3Uiapduino {
             });
     }
 
-    standaloneBuild () {
-        const popupUrl = new URL('./poc/ch32v003-wasm/standalone.html', extensionURL);
-        popupUrl.searchParams.set('toolchain', '../../wasm-toolchain/');
-        popupUrl.searchParams.set('parentOrigin', window.location.origin);
-        const popup = window.open(popupUrl.href, 'uiapduino-standalone', 'popup,width=980,height=800');
-        if (!popup) {
-            window.alert('単独動作ビルダーを開けません。ブラウザでこのサイトのポップアップを許可してください。');
-            return Promise.resolve(false);
-        }
-        const {ir, errors} = scratchToIR(projectTargetsFromRuntime(this.runtime));
-        let source = '';
-        if (errors.length === 0) {
-            try {
-                source = generateC(ir);
-            } catch (error) {
-                errors.push({blockId: '(generator)', opcode: '(IR)', target: '(project)', reason: error.message});
+    openStandaloneBuild () {
+        this._openFirmwareOperation('build');
+    }
+
+    openFirmwareRestore () {
+        this._openFirmwareOperation('restore');
+    }
+
+    _openFirmwareOperation (mode) {
+        if (this._flashing) return;
+        try {
+            if (!this._firmwareOperationDialog) {
+                this._firmwareOperationDialog = new FirmwareOperationDialog({
+                    document: globalThis.document,
+                    inspectProject: () => sourceForProject(this.runtime),
+                    compile: onLog => compileProjectInBrowser(this.runtime, extensionURL, onLog),
+                    loadRestoreImage: () => ({bin: this._sketchBin(), expectedSize: SKETCH_BIN_SIZE}),
+                    sha256: sha256Hex,
+                    requestDevice: () => {
+                        if (!navigator.hid) throw new Error('このブラウザーではWebHIDを利用できません。ChromeまたはEdgeを使ってください。');
+                        return navigator.hid.requestDevice({filters: [BOOTLOADER_FILTER]});
+                    },
+                    prepareFlash: async device => {
+                        if (device.opened) await device.close();
+                        if (this.processor.isConnected()) await this.disconnect();
+                    },
+                    flash: (bin, device, onProgress) => rv003usbFlasher(bin, status => {
+                        this._onFlashProgress(status);
+                        onProgress(status.size ? `${Math.floor(status.offset / status.size * 100)}%` : '処理中');
+                    }, device),
+                    afterRestore: () => this._reconnectAfterFlash(),
+                    onBusyChange: busy => {
+                        this._flashing = busy;
+                    }
+                });
             }
+            this._firmwareOperationDialog.open(mode);
+        } catch (error) {
+            this._showStandaloneError(error);
         }
-        const expectedOrigin = popupUrl.origin;
-        return new Promise(resolve => {
-            let finished = false;
-            const cleanup = () => {
-                if (finished) return;
-                finished = true;
-                window.removeEventListener('message', onMessage);
-                clearTimeout(timeout);
-            };
-            const onMessage = event => {
-                if (event.source !== popup || event.origin !== expectedOrigin || event.data?.type !== 'uiapduino-standalone-ready') return;
-                popup.postMessage({
-                    type: 'uiapduino-standalone-project',
-                    source,
-                    errors,
-                    scriptCount: ir.scripts.length
-                }, expectedOrigin);
-                cleanup();
-                resolve(errors.length === 0);
-            };
-            const timeout = setTimeout(() => {
-                cleanup();
-                if (!popup.closed) popup.close();
-                resolve(false);
-            }, 15000);
-            window.addEventListener('message', onMessage);
-        });
+    }
+
+    _setStandaloneStatus (text) {
+        this._standaloneStatus = text;
+        this._firmwareOperationDialog?.setProgress(text);
+        this._setFlashState('flashPreparing', null);
+    }
+
+    _showStandaloneError (error) {
+        const details = error.blockErrors?.length ? `\\n${formatBlockErrors(error.blockErrors)}` : error.message;
+        this._setStandaloneStatus(`エラー: ${details}`);
+        console.error('[uiapduino] standalone operation failed:', error);
+        if (this._firmwareOperationDialog?.root) {
+            this._firmwareOperationDialog.error.textContent = details;
+        }
     }
 
     /**
@@ -2544,6 +2567,7 @@ class Scratch3Uiapduino {
      * @returns {string} 今の状態を表す文字列
      */
     flashStatus () {
+        if (this._standaloneStatus) return this._standaloneStatus;
         const {key, percent} = this._flashState;
         const text = this._getText(key);
         return percent === null ? text : `${text} ${percent}%`;
@@ -2691,6 +2715,9 @@ class Scratch3Uiapduino {
      */
     _onFlashProgress (status) {
         const percent = status.size ? Math.floor(status.offset / status.size * 100) : 0;
+        if (this._standaloneStatus && (status.step === 4 || status.step === 5)) {
+            this._standaloneStatus = `${status.step === 4 ? '書き込み' : '照合'}中 ${percent}%`;
+        }
         switch (status.step) {
         case 1:
             this._setFlashState('flashFinding', null);

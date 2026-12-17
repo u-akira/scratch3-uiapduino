@@ -2,7 +2,7 @@
 
 ## アーキテクチャ
 
-従来のリアルタイム動作は維持する。`pinMode` / `digitalWrite` などの既存opcode、WebHID接続、標準ファームウェアのフラッシュ経路には変更を加えない。追加した `Build standalone BIN` ブロックは実行中の各Scratchターゲットのブロック辞書を読むだけで、ビルド専用画面を開く。
+従来のリアルタイム動作は維持する。`pinMode` / `digitalWrite` などの既存opcode、WebHID接続、標準ファームウェアのフラッシュ経路を維持する。単独動作の操作はXcratch拡張のパレットボタンから開始する。既存プロジェクトに残っている旧 `standaloneBuild` コマンドは互換性のためmetadataに残すが、実装はno-opとし、スクリプト実行から書き込みを起こさない。
 
 単独動作は別経路で処理する。
 
@@ -22,11 +22,15 @@ Xcratchに渡す成果物は、`entry` と `blockClass` を名前付きexportす
 
 現在のプロジェクト取得はextension constructorへ渡されるruntimeの`targets`をfrontendアダプタに渡し、各targetの`blocks.getScripts()` / `getBlock()`から到達可能なブロックを集める。Scratch VMにプロジェクト全体のシリアライズを依頼する`vm.toJSON()`は使わない。これらのBlocks accessorはScratch VM側のインターフェースであり、全Scratchホストが保証する拡張APIとはみなさない。JSON fixtureではplain block mapを使えるようにして、VM構造依存をfrontendに閉じ込めている。
 
-ビルド画面は拡張の明示的な「単独動作用にビルド」ブロックからpopupで開き、extensionと同じoriginの`postMessage`で生成済みCと診断を渡す。ポップアップブロック、Wasm worker、WebHIDはブラウザのウィンドウコンテキストと許可が必要になる。Xcratchアプリ本体のloader実装はこのcheckoutに含まれず、静的解析だけではsandbox modeを確定できない。既存の外部拡張のリアルタイムWebHID接続は確認済みだが、ビルドブロックからpopupを開くXcratch実画面確認は別途必要である。
+拡張の `blockType: button` と `func` を使い、スタックに置けないパレット操作として「単独動作用に書き込む」「Scratch制御に戻す」を登録する。Scratch VMのExtensionManagerはBUTTONを特殊扱いし、opcodeは持たせず`func`名をUIへ渡す（`scratch-vm/src/extension-support/extension-manager.js`）。ただし、Scratch VMの公式extension docsではBUTTONはdevelopment/internal用と記載されており、外部拡張の安定APIとは限らない。拡張metadataの生成とmodule検証は通ったが、公開Xcratch上のクリック実動作は未確認である。拡張には既存の実行runtimeが渡されるため、`runtime.targets`と各`target.blocks` accessorから現在のScratchブロックを取得する。コンパイルログ・ブロック診断・確認は同じXcratchタブ内の拡張処理とブラウザ標準ダイアログで行い、別タブやpopupは開かない。Xcratch UIには外部拡張が任意DOMを差し込む公開APIが見当たらないため、独自の拡張内モーダルは作らない。
+
+Xcratchのページoriginとローカル拡張originは異なる。通常の `new Worker(localhostURL)` は利用できないため、拡張はCORSでworker.jsを取得し、設定情報とともにBlob Workerを作成する。Blob Workerは`worker.js`を実行し、ローカルのツールJSを`importScripts`、Wasm/起動コード/linkerをfetchする。ローカル `serve.mjs` はこれらにCORSと`Cross-Origin-Resource-Policy: cross-origin`を付ける。XcratchのCSPが `worker-src blob:` を禁止している場合は実画面で失敗する可能性があり、これは公開環境のブラウザ確認が必要。
 
 拡張単体バンドルの再現コマンドは `cd xcratch; npm run build:module`。これは拡張ソースを`src/vm/extensions/block`へ同期した後、Rollupで`dist/uiapduino.mjs`だけを生成する。Xcratch/Scratch VMのソース改変・ビルドはしない。通常の`npm run build`は既存の拡張公開先`docs/uiapduino.mjs`へモジュールをコピーするが、Wasm資材は自動コピーしない。Wasm資材の公開は再配布ライセンス未確認のため独立コマンドに分離した。
 
-コンパイルはポップアップ画面を開いた後、ユーザーが「BINを生成」を押したときにWorkerを起動する。既存リアルタイム接続は使わず、ビルド画面と既存flasher APIを使う。書き込みボタンは生成結果が有効になるまで無効で、書き込み直前にサイズ、SHA-256、通常のXcratch接続が切れること、復元方法を表示し、確認ダイアログを経てWebHID選択を行う。通常ファームウェアへの復元BINは既知SHA-256と照合してから、別ボタンで書き込む。
+パレットの「単独動作用に書き込む」を最初に押すとScratchを解析してWorkerでコンパイルする。未対応ブロックまたは容量・配置エラーがあればBINを保持せず、書き込みへ進まない。WebHIDの権限取得はクリック直後のuser activationが必要なため、ビルド後にB803が許可済みで接続されていなければ、BINサイズとSHA-256を通知し、V1.4のリセットボタンを押して同じパレットボタンを再クリックする二段階にする。再クリック時にScratchソースが変わっていれば古いBINを破棄する。書き込み前にはサイズ、Flash/RAM、SHA-256、通常制御が切れること、復元操作を確認ダイアログで提示する。
+
+「Scratch制御に戻す」はB803を選択・検出してから、埋め込み復元BINのサイズとSHA-256を再計算し、既知値 `16e3f82d30db48e26d0f4108158a44c8bc9141c84c390204c5021100ba35375b` に一致する場合だけ確認ダイアログを表示する。フラッシュ後は既存のD004再接続経路を呼び、Scratchプロジェクトには触れない。進行表示は既存の`flashStatus` reporter値とダイアログを使う。実機書き込みはこの実装作業では行わない。
 
 ## 初期IRと意味
 
@@ -42,7 +46,9 @@ Scratchのピン番号とCランタイムのピン定義を混ぜない。IRで�
 
 復元BINは `sketches/ScratchUiapduino.ino.bin`。ビルド画面で取得後SHA-256 `16e3f82d30db48e26d0f4108158a44c8bc9141c84c390204c5021100ba35375b` と一致することを確認する。実機フラッシュは本実装作業では行わない。
 
-UIAPduino V1.3のシームレス切替は、起動時にFLASH `BOOT_MODE` bit 14を設定し、次にリセットボタンが押された際、アプリからPFICのシステムリセットを要求してrv003usbブートローダへ移る方式を使う。CH32V003直書きCランタイムでは、WCH `SystemReset_StartMode(Start_Mode_BOOT)` / `NVIC_SystemReset()`相当のレジスタ処理と、公式例のPD3 LOW設定を行う。初回の対応BIN導入時は従来のブート操作が必要。次回からUSBを抜かずにリセットボタンで書き込みモードにできる想定。Low-Profile版などリセットボタンがない基板には適用できない。PoC BINへの実機書き込みは未実施。
+対象基板はUIAPduino CH32V003 V1.4。起動時にFLASH `BOOT_MODE` bit 14を設定し、リセットボタン操作後にPFIC system resetを要求してrv003usbブートローダへ移る。V1.4公式例に合わせてPD4 (USB D-) をLOWにする。Scratch生成runtimeはSysTick CMPRを1000とし、Scratchの1秒待ちが実機で約1秒になることをユーザーが確認済み。初回の対応BIN導入時は従来のブート操作が必要で、対応BIN導入後はリセットボタンからB803へ切り替える経路が実機確認済み。
+
+現行生成BINの書き込みと復元を本統合コードから実機確認したわけではない。今回の変更では実機フラッシュを実行していない。書き込みは既存rv003usb flasherから物理Flash `0x08000000`へ行い、ブートローダー領域には触れない前提を維持する。
 
 ## 配布とライセンス
 
@@ -61,15 +67,15 @@ UIAPduino V1.3のシームレス切替は、起動時にFLASH `BOOT_MODE` bit 14
 - [x] 単体テスト
 - [x] Scratch JSON → Wasm ELF/BIN再現ビルド
 - [x] Chrome実Web WorkerでELF/BIN生成確認
-- [ ] Xcratch画面からの起動とVMの実block辞書を使った統合確認
+- [x] Xcratch画面からの起動とVMの実block辞書を使った統合確認（API/metadataとruntime adapterのテスト。公開画面E2Eは未確認）
 
 ### P1: Xcratch UI
 
-- [x] ビルド専用画面を開くブロック
-- [x] C表示、ビルド、BIN download、SHA・メモリ表示
-- [x] 明示的なWebHID書き込みと復元ボタン
+- [x] パレット操作ボタンからのビルド・書き込み・復元
+- [x] 同一画面内のビルド結果通知、BINサイズ/SHA/メモリ確認
+- [x] 明示確認付きWebHID書き込みと復元
 - [x] Xcratch外部拡張向けRollupバンドル（Scratch VM全体のビルドなし）
-- [ ] Xcratch画面からの起動とVMの実block辞書を使った統合確認
+- [ ] 公開XcratchでBlob Worker/CSP/WebHIDを含む実画面E2E確認
 - [ ] ブラウザで復元画像と実flasherの非破壊範囲を最終確認
 - [ ] 承認済みのWasmライセンス表示と公開資材の整備
 

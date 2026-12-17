@@ -37,14 +37,15 @@ test('converts Scratch GPIO blink blocks to D2/PC0 C program', () => {
     assert.match(code, /RCC_APB2PCEN \|= \(1u << 4\)/);
     assert.match(code, /for \(;;\)/);
     assert.match(code, /uiap_d2_write\(1u\);[\s\S]*uiap_wait_seconds\(1u\);[\s\S]*uiap_d2_write\(0u\);[\s\S]*uiap_wait_seconds\(1u\);/);
-    assert.match(code, /STK_CMPR = 3000u/);
+    assert.match(code, /STK_CMPR = 1000u/);
     assert.match(code, /STK_CTLR = 0x9u/);
     assert.doesNotMatch(code, /8000000u|8000u/);
 });
 
 test('rejects unsupported extension blocks with block and sprite metadata', () => {
     const target = fixture();
-    target.blocks.extra = block('extra', 'uiapduino_neoSetRgb', null, {}, {}, true);
+    target.blocks['wait-two'].next = 'extra';
+    target.blocks.extra = block('extra', 'uiapduino_neoSetRgb', null, {}, {}, false);
     const {errors} = scratchToIR([target]);
     assert.equal(errors.length, 1);
     assert.equal(errors[0].blockId, 'extra');
@@ -105,11 +106,22 @@ test('reads active project scripts through Scratch Blocks accessors without _blo
     assert.deepEqual(errors, []);
 });
 
-test('ignores the standalone build command when it appears as a top-level block', () => {
+test('ignores loose extension controls while compiling green-flag scripts', () => {
     const target = fixture();
-    target.blocks.build = block('build', 'uiapduino_standaloneBuild', null, {}, {}, true);
+    target.blocks.openBuild = block('open-build', 'uiapduino_openStandaloneBuild', null, {}, {}, true);
+    target.blocks.flash = block('flash', 'uiapduino_flashSketch', null, {}, {}, true);
+    target.blocks.connect = block('connect', 'uiapduino_connect', null, {}, {}, true);
+    target.blocks.status = block('status', 'uiapduino_flashStatus', null, {}, {}, true);
     const {errors} = scratchToIR([target]);
     assert.deepEqual(errors, []);
+});
+
+test('rejects executable event hats other than the green flag', () => {
+    const target = fixture();
+    target.blocks.key = block('key', 'event_whenkeypressed', 'key-output', {}, {}, true);
+    target.blocks['key-output'] = block('key-output', 'uiapduino_digitalWrite', null, {}, {}, false);
+    const {errors} = scratchToIR([target]);
+    assert.ok(errors.some(error => error.blockId === 'key' && error.reason.includes('緑の旗')));
 });
 
 test('reads inline Scratch numeric literal shadows from live VM input arrays', () => {

@@ -3,7 +3,7 @@
 // ビルドした .mjs を docs/ へ置く。npm run build の後に自動で走る。
 //
 // docs/ は GitHub Pages の公開元で、ここに置いたものがそのまま
-//   https://tarosay.github.io/scratch3-uiapduino/uiapduino.mjs
+//   https://<owner>.github.io/scratch3-uiapduino/uiapduino.mjs
 // として配られる。Xcratch はこの URL をプロジェクトに書き込み、
 // 次に開くときここから読み直す。
 //

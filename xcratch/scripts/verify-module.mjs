@@ -6,7 +6,7 @@ const extensionModule = await import(moduleUrl.href);
 
 assert.ok(extensionModule.entry, 'module must export entry');
 assert.equal(extensionModule.entry.extensionId, 'uiapduino');
-assert.equal(extensionModule.entry.extensionURL, 'https://tarosay.github.io/scratch3-uiapduino/uiapduino.mjs');
+assert.equal(new URL(extensionModule.entry.extensionURL).pathname.endsWith('/uiapduino.mjs'), true);
 assert.equal(typeof extensionModule.blockClass, 'function', 'module must export blockClass');
 
 class RuntimeStub {

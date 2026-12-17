@@ -70,7 +70,7 @@ const EXTENSION_ID = 'uiapduino';
  *   xcratch/src/gui/.../entry/index.jsx の extensionURL と必ず同じ値にすること。
  * @type {string}
  */
-let extensionURL = 'https://tarosay.github.io/scratch3-uiapduino/uiapduino.mjs';
+let extensionURL = import.meta.url;
 
 /**
  * ブロック左端に表示するアイコン (data URI)。

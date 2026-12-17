@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UIAPduino 単独動作用ビルダー</title>
+  <style>
+    body { max-width: 1000px; margin: 1.5rem auto; padding: 0 1rem; font: 15px/1.5 system-ui, sans-serif; }
+    textarea { box-sizing: border-box; width: 100%; min-height: 18rem; font: 13px/1.4 ui-monospace, monospace; }
+    button, a { padding: .5rem .8rem; margin: .35rem; }
+    pre { min-height: 5rem; max-height: 18rem; overflow: auto; padding: .8rem; background: #f3f4f6; white-space: pre-wrap; }
+    #errors { color: #a21; }
+    #summary { font-weight: 600; }
+    .warning { padding: .8rem; background: #fff1c2; }
+  </style>
+</head>
+<body>
+  <h1>UIAPduino 単独動作用ビルダー</h1>
+  <p>この画面はScratchの対応ブロックからCコードを受け取り、ブラウザ内でCH32V003のBINを作ります。コンパイラ資材はビルド操作後に読み込みます。</p>
+  <p class="warning">単独動作中は通常のXcratch接続が使えません。シームレス切替対応BINを書き込んだ後は、USBを接続したままリセットボタンでブートモードへ移れます。初回の対応BIN書き込みと通常ファームウェアへの復元には、従来のブートモード操作が必要です。</p>
+  <h2>変換できないブロック</h2>
+  <ul id="errors"><li>Xcratchからプロジェクトを受信しています。</li></ul>
+  <h2>生成Cコード</h2>
+  <textarea id="source" readonly spellcheck="false"></textarea>
+  <p><button id="compile" disabled>BINを生成</button><a id="download" hidden>BINをダウンロード</a></p>
+  <div id="summary" aria-live="polite"></div>
+  <h2>ビルドログ</h2><pre id="log" aria-live="polite"></pre>
+  <h2>UIAPduinoへ書き込む</h2>
+  <ol>
+    <li>BINのサイズとSHA-256を確認します。</li>
+    <li>初回書き込みは従来どおり基板ボタンを押しながらUSBを接続してブートモードにします。対応BIN導入後の再書き込みは、USBを接続したままリセットボタンを押します。</li>
+    <li>「生成BINを書き込む」を押し、WebHIDで 1209:B803 を選びます。</li>
+  </ol>
+  <button id="flash" disabled>生成BINを書き込む</button>
+  <h2>通常ファームウェアへ戻す</h2>
+  <p>通常ファームウェアはSHA-256を照合してから書き込みます。同じブートモード操作が必要です。</p>
+  <button id="restore">通常ファームウェアを書き戻す</button>
+  <script type="module" src="./standalone-app.mjs"></script>
+</body>
+</html>

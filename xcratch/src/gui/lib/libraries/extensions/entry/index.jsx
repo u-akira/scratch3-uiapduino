@@ -38,7 +38,9 @@ const entry = {
     //   次に開くときここから読み直すため。理由と組み立て方は
     //   scratch-vm/src/extensions/scratch3_uiapduino/index.js の extensionURL を参照。
     //   あちらと必ず同じ値にすること。
-    extensionURL: 'https://tarosay.github.io/scratch3-uiapduino/uiapduino.mjs',
+    // Use the URL from which this module was loaded so fork deployments on
+    // GitHub Pages can resolve their own worker and compiler assets.
+    extensionURL: import.meta.url,
     collaborator: 'tarosay',
     iconURL: iconURL,
     insetIconURL: insetIconURL,

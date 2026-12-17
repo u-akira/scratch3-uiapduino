@@ -183,7 +183,7 @@ export default class FirmwareOperationDialog {
         if (mode === 'build') {
             this.title.textContent = '単独動作用ファームウェアを書き込む';
             this.summary.textContent = '対象：UIAPduino CH32V003 V1.4 / 書き込みデバイス：UIAPduino Bootloader 1209:B803';
-            this.instructions.textContent = '通常のScratch制御ファームウェアは上書きされます。書き込む前に基板のリセットボタンを押してB803ブートローダーに切り替えてください。復元時もリセットボタンを押し「Scratch制御に戻す」を使います。';
+            this.instructions.textContent = '通常のScratch制御ファームウェアは上書きされます。書き込む前に基板のリセットボタンを押してB803ブートローダーに切り替えてください。復元時は「Scratchから使う」を使います。';
             this.status.textContent = 'Scratchプロジェクトを読み取り専用で確認します。コンパイルを押すまでビルドは始まりません。';
             this.compileButton.disabled = false;
             try {
@@ -197,7 +197,7 @@ export default class FirmwareOperationDialog {
                     (error?.message || String(error));
             }
         } else {
-            this.title.textContent = 'Scratch制御に戻す';
+            this.title.textContent = 'Scratchから使う';
             this.summary.textContent = '対象：UIAPduino CH32V003 V1.4 / 書き込みデバイス：UIAPduino Bootloader 1209:B803';
             this.instructions.textContent = '「確認して復元する」を押す前に基板のリセットボタンを押し、B803ブートローダーにしてください。復元中はUSB接続が一時的に切れます。Scratchプロジェクトは変更されません。';
             this.status.textContent = '復元用ファームウェアを検証しています。';

@@ -3,7 +3,7 @@
 The UIAPduino extension adds two stack-shaped command blocks:
 
 - `単独動作用に書き込む`
-- `Scratch制御に戻す`
+- `Scratchから使う`
 
 Executing either command opens an in-page dialog. The command itself does not compile, access WebHID, or write firmware. The project is inspected read-only when the dialog opens. For a standalone build, press `コンパイル`, review the target, memory use, and SHA-256, then press `確認して書き込む` to open the browser's B803 device picker. Before the final action, put the V1.4 board in bootloader mode with its reset button. Only `1209:B803` is accepted.
 

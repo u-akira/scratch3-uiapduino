@@ -685,9 +685,9 @@ const message = {
         en: 'Write standalone firmware'
     },
     standaloneRestore: {
-        ja: 'Scratch制御に戻す',
-        'ja-Hira': 'Scratchせいぎょにもどす',
-        en: 'Return to Scratch control'
+        ja: 'Scratchから使う',
+        'ja-Hira': 'Scratch から つかう',
+        en: 'Use from Scratch'
     },
     connect: {
         ja: 'UIAPduino につなぐ',

@@ -103,7 +103,7 @@ async function compile(source) {
     write(c.module, '/main.c', new TextEncoder().encode(source));
     log('C → RISC-V assembly');
     run(c, [
-        '-march=rv32ec', '-mabi=ilp32e', '-Oz', '-ffreestanding', '-fno-builtin',
+        '-march=rv32ec_zicsr', '-mabi=ilp32e', '-Oz', '-ffreestanding', '-fno-builtin',
         '-fno-stack-protector', '-ffunction-sections', '-fdata-sections',
         '-msmall-data-limit=0', '-o', '/main.s', '/main.c'
     ], 'C compile failed');
@@ -118,7 +118,7 @@ async function compile(source) {
     loadTimes.assembler = assembler.initMs;
     write(assembler.module, '/all.s', new Uint8Array([...asm, 10, ...startup]));
     log('RISC-V assembly → object');
-    run(assembler, ['-march=rv32ec', '-mabi=ilp32e', '-o', '/app.o', '/all.s'], 'Assembler failed');
+    run(assembler, ['-march=rv32ec_zicsr', '-mabi=ilp32e', '-o', '/app.o', '/all.s'], 'Assembler failed');
 
     const ld = await loadTool('riscv-ld');
     loadTimes.linker = ld.initMs;

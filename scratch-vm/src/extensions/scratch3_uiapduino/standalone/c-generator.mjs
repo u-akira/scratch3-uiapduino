@@ -1,4 +1,5 @@
 const indent = level => '    '.repeat(level);
+import {generateNeoPixelDriverC} from './neopixel-driver.mjs';
 
 export function generateC(ir) {
     if (!ir || ir.version !== 1 || !Array.isArray(ir.scripts) || ir.scripts.length !== 1) {
@@ -9,11 +10,18 @@ export function generateC(ir) {
     const lines = [
         '/* Generated from Scratch IR v1. D2 maps to CH32V003 PC0. */',
         'typedef unsigned int u32;',
+        'typedef unsigned char u8;',
+        'typedef unsigned short u16;',
         '#define REG32(address) (*(volatile u32 *)(address))',
+        '#define REG16(address) (*(volatile u16 *)(address))',
+        '#define RCC_CFGR0 REG32(0x40021004u)',
         '#define RCC_APB2PCEN REG32(0x40021018u)',
         '#define GPIOC_CFGLR REG32(0x40011000u)',
         '#define GPIOC_BSHR REG32(0x40011010u)',
         '#define GPIOC_BCR REG32(0x40011014u)',
+        '#define SPI1_CTLR1 REG16(0x40013000u)',
+        '#define SPI1_STATR REG16(0x40013008u)',
+        '#define SPI1_DATAR REG16(0x4001300Cu)',
         '#define STK_CTLR REG32(0xE000F000u)',
         '#define STK_SR REG32(0xE000F004u)',
         '#define STK_CNTR REG32(0xE000F008u)',
@@ -27,6 +35,7 @@ export function generateC(ir) {
         '#define GPIOD_BCR REG32(0x40011414u)',
         '',
         'static void uiap_wait_milliseconds(u32 milliseconds);',
+        ...generateNeoPixelDriverC().split('\n'),
         '',
         'static void uiap_hold_usb_dm_low(void)',
         '{',
@@ -83,7 +92,7 @@ export function generateC(ir) {
         '    if (!milliseconds) return;',
         '    STK_CTLR = 0u;',
         '    STK_CNTR = 0u;',
-        '    STK_CMPR = 1000u; /* Reset default: 24 MHz HSI / 3 HCLK / 8 = 1 MHz; 1 ms */',
+        '    STK_CMPR = 3000u; /* 24 MHz HCLK / 8 = 3 MHz; 1 ms */',
         '    STK_SR = 0u;',
         '    STK_CTLR = 0x9u; /* auto-reload and enable; clock is HCLK/8 */',
         '    while (milliseconds--) {',
@@ -95,6 +104,7 @@ export function generateC(ir) {
         '',
         'int main(void)',
         '{',
+        '    RCC_CFGR0 &= ~(0xFu << 4); /* HSI 24 MHz, HCLK/PCLK2 24 MHz for 6 MHz NeoPixel SPI */',
         '    uiap_enable_reset_to_bootloader();',
         '    uiap_init();'
     ];
@@ -104,7 +114,23 @@ export function generateC(ir) {
                 if (node.pin !== 2 || node.mode !== 1) throw new Error('C生成ではD2の出力モード（1）だけ対応します。');
                 continue; // uiap_init configures D2 once.
             }
-            if (node.type === 'digitalWrite' && node.pin === 2 && (node.value === 0 || node.value === 1)) {
+            if (node.type === 'neoBegin' && Number.isInteger(node.count) && node.count >= 1 && node.count <= 64 && Number.isInteger(node.brightness) && node.brightness >= 0 && node.brightness <= 100) {
+                lines.push(`${indent(level)}neo_begin(${node.count}u, ${node.brightness}u);`);
+            } else if (node.type === 'neoBrightness' && Number.isInteger(node.brightness) && node.brightness >= 0 && node.brightness <= 100) {
+                lines.push(`${indent(level)}neo_set_brightness(${node.brightness}u); neo_show();`);
+            } else if (node.type === 'neoSetColor' && Number.isInteger(node.index) && node.index >= 0 && node.index < 64 && Array.isArray(node.rgb) && node.rgb.length === 3 && node.rgb.every(v => Number.isInteger(v) && v >= 0 && v <= 255)) {
+                lines.push(`${indent(level)}neo_set_pixel(${node.index}u, ${node.rgb[0]}u, ${node.rgb[1]}u, ${node.rgb[2]}u); neo_show();`);
+            } else if (node.type === 'neoFill' && Array.isArray(node.rgb) && node.rgb.length === 3 && node.rgb.every(v => Number.isInteger(v) && v >= 0 && v <= 255)) {
+                lines.push(`${indent(level)}neo_fill(${node.rgb[0]}u, ${node.rgb[1]}u, ${node.rgb[2]}u);`);
+            } else if (node.type === 'neoShow') {
+                lines.push(`${indent(level)}neo_show();`);
+            } else if (node.type === 'neoClear') {
+                lines.push(`${indent(level)}neo_clear();`);
+            } else if (node.type === 'neoRainbow' && Number.isInteger(node.offset)) {
+                lines.push(`${indent(level)}neo_rainbow(${node.offset >>> 0}u);`);
+            } else if (node.type === 'neoShift' && Number.isInteger(node.step) && node.step >= -2147483648 && node.step <= 2147483647) {
+                lines.push(`${indent(level)}neo_shift(${node.step});`);
+            } else if (node.type === 'digitalWrite' && node.pin === 2 && (node.value === 0 || node.value === 1)) {
                 lines.push(`${indent(level)}uiap_d2_write(${node.value}u);`);
             } else if (node.type === 'wait' && Number.isFinite(node.seconds) && node.seconds >= 0) {
                 const totalMs = Math.round(node.seconds * 1000);
@@ -116,6 +142,14 @@ export function generateC(ir) {
                 const id = `repeat_${safeId(node.sourceBlockId)}`;
                 lines.push(`${indent(level)}for (u32 ${id} = 0; ${id} < ${node.count}u; ++${id}) {`);
                 emit(node.body, level + 1);
+                lines.push(`${indent(level)}}`);
+            } else if (node.type === 'if' && typeof node.condition === 'string') {
+                lines.push(`${indent(level)}if (${node.condition}) {`);
+                emit(node.body, level + 1);
+                if (node.elseBody) {
+                    lines.push(`${indent(level)}} else {`);
+                    emit(node.elseBody, level + 1);
+                }
                 lines.push(`${indent(level)}}`);
             } else if (node.type === 'forever') {
                 lines.push(`${indent(level)}for (;;) {`);

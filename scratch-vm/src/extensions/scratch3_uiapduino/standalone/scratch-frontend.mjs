@@ -25,10 +25,38 @@ function literal(block) {
         return undefined;
     }
     if (block.opcode === 'math_number' || block.opcode === 'math_positive_number') return Number(fieldValue(block, 'NUM'));
+    if (block.opcode === 'colour_picker') return String(fieldValue(block, 'COLOUR') ?? fieldValue(block, 'COLOR') ?? '');
     if (block.opcode === 'text') return String(fieldValue(block, 'TEXT') ?? '');
     if (block.opcode?.startsWith(`${extensionPrefix}menu_`)) {
         const fields = Object.values(block.fields || {}).map(field => Array.isArray(field) ? field[0] : field?.value);
         if (fields.length === 1) return Number(fields[0]);
+    }
+    return undefined;
+}
+
+function expression(blocks, block) {
+    if (block === true || block === false) return block ? '1' : '0';
+    const value = literal(block);
+    if (value !== undefined) {
+        if (typeof value === 'string') return JSON.stringify(value);
+        return Number.isFinite(value) ? String(value) : undefined;
+    }
+    if (!block || Array.isArray(block)) return undefined;
+    const input = name => readInput(blocks, name, block.inputs?.[name]);
+    const opcode = block.opcode;
+    const binary = {
+        operator_add: '+', operator_subtract: '-', operator_multiply: '*', operator_divide: '/',
+        operator_mod: '%', operator_equals: '==', operator_lt: '<', operator_gt: '>',
+        operator_and: '&&', operator_or: '||'
+    }[opcode];
+    if (binary) {
+        const left = expression(blocks, input('NUM1') ?? input('OPERAND1'));
+        const right = expression(blocks, input('NUM2') ?? input('OPERAND2'));
+        return left !== undefined && right !== undefined ? `(${left} ${binary} ${right})` : undefined;
+    }
+    if (opcode === 'operator_not') {
+        const operand = expression(blocks, input('OPERAND'));
+        return operand !== undefined ? `(!${operand})` : undefined;
     }
     return undefined;
 }
@@ -70,7 +98,15 @@ const blockLabels = {
     control_if_else: 'if / else',
     uiapduino_pinMode: 'set pin [PIN] to [MODE]',
     uiapduino_digitalWrite: 'set digital pin [PIN] to [VALUE]',
-    uiapduino_digitalRead: 'digital pin [PIN] is on'
+    uiapduino_digitalRead: 'digital pin [PIN] is on',
+    uiapduino_neoBegin: 'start NeoPixel with [COUNT] LEDs at [BRIGHTNESS] % brightness',
+    uiapduino_neoBrightness: 'set NeoPixel brightness to [BRIGHTNESS] %',
+    uiapduino_neoSetColor: 'set NeoPixel [INDEX] to [COLOR]',
+    uiapduino_neoFill: 'set all NeoPixels to [COLOR]',
+    uiapduino_neoShow: 'show NeoPixels',
+    uiapduino_neoClear: 'turn off all NeoPixels',
+    uiapduino_neoRainbow: 'show a rainbow on NeoPixels offset [OFFSET]',
+    uiapduino_neoShift: 'shift NeoPixels by [STEP]'
 };
 
 export function projectTargetsFromRuntime(runtime) {
@@ -152,6 +188,10 @@ export function scratchToIR(targets) {
                         if (!Number.isInteger(count) || count < 0) errors.push(issue(block, target, '繰り返し回数は0以上の整数リテラルにしてください。'));
                         else body.push({type: 'repeat', count, body: nested, sourceBlockId: block.id});
                     }
+                } else if (block.opcode === 'control_if' || block.opcode === 'control_if_else') {
+                    const condition = expression(blocks, input('CONDITION'));
+                    if (condition === undefined) errors.push(issue(block, target, 'if 条件は数値・文字列リテラルと基本演算子で構成してください。'));
+                    else body.push({type: 'if', condition, body: parseSubstack(input('SUBSTACK'), blocks, target, errors), elseBody: block.opcode === 'control_if_else' ? parseSubstack(input('SUBSTACK2'), blocks, target, errors) : undefined, sourceBlockId: block.id});
                 } else {
                     const statement = parseStatement(block, input, target, errors);
                     if (statement) body.push(statement);
@@ -189,6 +229,10 @@ function parseSubstack(first, blocks, target, errors) {
                 if (!Number.isInteger(count) || count < 0) errors.push(issue(block, target, '繰り返し回数は0以上の整数リテラルにしてください。'));
                 else body.push({type: 'repeat', count, body: nested, sourceBlockId: block.id});
             }
+        } else if (block.opcode === 'control_if' || block.opcode === 'control_if_else') {
+            const condition = expression(blocks, input('CONDITION'));
+            if (condition === undefined) errors.push(issue(block, target, 'if 条件は数値・文字列リテラルと基本演算子で構成してください。'));
+            else body.push({type: 'if', condition, body: parseSubstack(input('SUBSTACK'), blocks, target, errors), elseBody: block.opcode === 'control_if_else' ? parseSubstack(input('SUBSTACK2'), blocks, target, errors) : undefined, sourceBlockId: block.id});
         } else {
             const statement = parseStatement(block, input, target, errors);
             if (statement) body.push(statement);
@@ -200,6 +244,42 @@ function parseSubstack(first, blocks, target, errors) {
 
 function parseStatement(block, input, target, errors) {
     const opcode = block.opcode?.startsWith(extensionPrefix) ? block.opcode.slice(extensionPrefix.length) : block.opcode;
+    if (['neoBegin', 'neoBrightness', 'neoSetColor', 'neoFill', 'neoShow', 'neoClear', 'neoRainbow', 'neoShift'].includes(opcode)) {
+        const fail = reason => { errors.push(issue(block, target, reason)); return null; };
+        if (opcode === 'neoBegin') {
+            const count = literal(input('COUNT'));
+            const brightness = literal(input('BRIGHTNESS'));
+            if (!Number.isInteger(count) || count < 1 || count > 64) return fail('NeoPixel数は1〜64の整数リテラルにしてください。');
+            if (!Number.isInteger(brightness) || brightness < 0 || brightness > 100) return fail('NeoPixel明るさは0〜100の整数リテラルにしてください。');
+            return {type: 'neoBegin', count, brightness, sourceBlockId: block.id};
+        }
+        if (opcode === 'neoBrightness') {
+            const brightness = literal(input('BRIGHTNESS'));
+            if (!Number.isInteger(brightness) || brightness < 0 || brightness > 100) return fail('NeoPixel brightness must be an integer from 0 to 100.');
+            return {type: 'neoBrightness', brightness, sourceBlockId: block.id};
+        }
+        if (opcode === 'neoSetColor') {
+            const index = literal(input('INDEX'));
+            const color = literal(input('COLOR'));
+            const match = typeof color === 'string' && /^#?([0-9a-f]{6})$/i.exec(color.trim());
+            if (!Number.isInteger(index) || index < 1 || index > 64) return fail('NeoPixel index must be an integer from 1 to 64.');
+            if (!match) return fail('NeoPixel color must be a literal color value.');
+            const hex = match[1];
+            return {type: 'neoSetColor', index: index - 1, rgb: [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)], sourceBlockId: block.id};
+        }
+        if (opcode === 'neoFill') {
+            const color = literal(input('COLOR'));
+            const match = typeof color === 'string' && /^#?([0-9a-f]{6})$/i.exec(color.trim());
+            if (!match) return fail('NeoPixel色は固定色リテラルにしてください。');
+            const hex = match[1];
+            return {type: 'neoFill', rgb: [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)], sourceBlockId: block.id};
+        }
+        if (opcode === 'neoShow' || opcode === 'neoClear') return {type: opcode, sourceBlockId: block.id};
+        const key = opcode === 'neoRainbow' ? 'OFFSET' : 'STEP';
+        const value = literal(input(key));
+        if (!Number.isInteger(value) || (opcode === 'neoShift' && (value < -2147483648 || value > 2147483647))) return fail(`NeoPixel ${key} は${opcode === 'neoShift' ? '32ビット符号付き整数の' : ''}整数リテラルにしてください。`);
+        return {type: opcode, [opcode === 'neoRainbow' ? 'offset' : 'step']: opcode === 'neoRainbow' ? ((Math.round(value * 1536 / 100) % 1536) + 1536) % 1536 : value, sourceBlockId: block.id};
+    }
     if (opcode === 'pinMode' || opcode === 'digitalWrite') {
         const pin = literal(input('PIN')) ?? Number(fieldValue(block, 'PIN'));
         if (pin !== 2) {

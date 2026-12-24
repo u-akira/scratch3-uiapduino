@@ -18,7 +18,7 @@ const wasmDir = path.join(root, '.poc/wasm-toolchain');
 const nativeDir = path.join(root, '.poc/ch32rv-toolchain/ch32rv-toolchain/bin');
 const require = createRequire(import.meta.url);
 const commonFlags = [
-    '-march=rv32ec', '-mabi=ilp32e', '-Oz', '-ffreestanding', '-fno-builtin',
+    '-march=rv32ec_zicsr', '-mabi=ilp32e', '-Oz', '-ffreestanding', '-fno-builtin',
     '-fno-stack-protector', '-ffunction-sections', '-fdata-sections',
     '-msmall-data-limit=0'
 ];
@@ -101,11 +101,11 @@ native('clang.exe', [
     '-c', sourcePath, '-o', path.join(out, 'native-main.o')
 ], 'native C compile');
 native('clang.exe', [
-    '--target=riscv32-unknown-elf', '-march=rv32ec', '-mabi=ilp32e',
+    '--target=riscv32-unknown-elf', '-march=rv32ec_zicsr', '-mabi=ilp32e',
     '-c', path.join(src, 'startup.s'), '-o', path.join(out, 'native-startup.o')
 ], 'native startup assemble');
 native('clang.exe', [
-    '--target=riscv32-unknown-elf', '-march=rv32ec', '-mabi=ilp32e',
+    '--target=riscv32-unknown-elf', '-march=rv32ec_zicsr', '-mabi=ilp32e',
     '-nostdlib', '-nostartfiles', `-Wl,-T,${path.join(here, 'linker.ld')}`,
     '-Wl,--gc-sections', '-Wl,--no-relax', `-Wl,-Map,${path.join(out, 'native.map')}`,
     path.join(out, 'native-startup.o'), path.join(out, 'native-main.o'),
@@ -126,7 +126,7 @@ const assembly = cc1.FS.readFile('/main.s');
 
 const assembler = await wasmModule('riscv-as');
 writeModuleFile(assembler, '/all.s', Buffer.concat([assembly, Buffer.from('\n'), startup]));
-wasmRun(assembler, ['-march=rv32ec', '-mabi=ilp32e', '-o', '/app.o', '/all.s'], 'Wasm assemble');
+wasmRun(assembler, ['-march=rv32ec_zicsr', '-mabi=ilp32e', '-o', '/app.o', '/all.s'], 'Wasm assemble');
 
 const linkerTool = await wasmModule('riscv-ld');
 writeModuleFile(linkerTool, '/app.o', assembler.FS.readFile('/app.o'));
@@ -168,7 +168,7 @@ for (const name of moduleNames) {
     }
 }
 const summary = {
-    target: 'CH32V003 / rv32ec / ilp32e',
+    target: 'CH32V003 / rv32ec_zicsr / ilp32e',
     flags: commonFlags,
     timingsMs: timings,
     assets: {

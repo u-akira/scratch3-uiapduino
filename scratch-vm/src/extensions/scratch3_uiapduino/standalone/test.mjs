@@ -37,7 +37,7 @@ test('converts Scratch GPIO blink blocks to D2/PC0 C program', () => {
     assert.match(code, /RCC_APB2PCEN \|= \(1u << 4\)/);
     assert.match(code, /for \(;;\)/);
     assert.match(code, /uiap_d2_write\(1u\);[\s\S]*uiap_wait_seconds\(1u\);[\s\S]*uiap_d2_write\(0u\);[\s\S]*uiap_wait_seconds\(1u\);/);
-    assert.match(code, /STK_CMPR = 1000u/);
+    assert.match(code, /STK_CMPR = 3000u/);
     assert.match(code, /STK_CTLR = 0x9u/);
     assert.doesNotMatch(code, /8000000u|8000u/);
 });
@@ -45,12 +45,12 @@ test('converts Scratch GPIO blink blocks to D2/PC0 C program', () => {
 test('rejects unsupported extension blocks with block and sprite metadata', () => {
     const target = fixture();
     target.blocks['wait-two'].next = 'extra';
-    target.blocks.extra = block('extra', 'uiapduino_neoSetRgb', null, {}, {}, false);
+    target.blocks.extra = block('extra', 'uiapduino_neoSetHsv', null, {}, {}, false);
     const {errors} = scratchToIR([target]);
     assert.equal(errors.length, 1);
     assert.equal(errors[0].blockId, 'extra');
-    assert.equal(errors[0].opcode, 'uiapduino_neoSetRgb');
-    assert.equal(errors[0].blockName, 'uiapduino_neoSetRgb');
+    assert.equal(errors[0].opcode, 'uiapduino_neoSetHsv');
+    assert.equal(errors[0].blockName, 'uiapduino_neoSetHsv');
     assert.equal(errors[0].target, 'Stage');
 });
 
@@ -140,4 +140,90 @@ test('reads math_positive_number shadows used by Scratch wait blocks', () => {
     const {ir, errors} = scratchToIR([target]);
     assert.deepEqual(errors, []);
     assert.match(generateC(ir), /uiap_wait_seconds\(1u\);/);
+});
+
+test('converts the six NeoPixel sample blocks to native IR and C', () => {
+    const target = {
+        name: 'Sprite1',
+        blocks: {
+            flag: block('flag', 'event_whenflagclicked', 'begin', {}, {}, true),
+            begin: block('begin', 'uiapduino_neoBegin', 'fill', {COUNT: [1, 'count'], BRIGHTNESS: [1, 'brightness']}),
+            count: block('count', 'math_number', null, {}, {NUM: ['5', null]}),
+            brightness: block('brightness', 'math_number', null, {}, {NUM: ['10', null]}),
+            fill: block('fill', 'uiapduino_neoFill', 'show', {COLOR: [1, 'color']}),
+            color: block('color', 'colour_picker', null, {}, {COLOUR: ['#ff0000', null]}),
+            show: block('show', 'uiapduino_neoShow', 'clear'),
+            clear: block('clear', 'uiapduino_neoClear', 'rainbow'),
+            rainbow: block('rainbow', 'uiapduino_neoRainbow', 'forever', {OFFSET: [1, 'offset']}),
+            offset: block('offset', 'math_number', null, {}, {NUM: ['0', null]}),
+            forever: block('forever', 'control_forever', null, {SUBSTACK: [2, 'shift']}),
+            shift: block('shift', 'uiapduino_neoShift', null, {STEP: [1, 'step']}),
+            step: block('step', 'math_number', null, {}, {NUM: ['-1', null]})
+        }
+    };
+    const {ir, errors} = scratchToIR([target]);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(ir.scripts[0].body.map(node => node.type), ['neoBegin', 'neoFill', 'neoShow', 'neoClear', 'neoRainbow', 'forever']);
+    assert.equal(ir.scripts[0].body[5].body[0].step, -1);
+    const code = generateC(ir);
+    assert.match(code, /neo_begin\(5u, 10u\)/);
+    assert.match(code, /neo_fill\(255u, 0u, 0u\)/);
+    assert.match(code, /neo_show\(\)/);
+    assert.match(code, /neo_clear\(\)/);
+    assert.match(code, /neo_rainbow\(0u\)/);
+    assert.match(code, /neo_shift\(-1\)/);
+    assert.match(code, /GPIOC_CFGLR.*PC6/);
+    assert.match(code, /RCC_CFGR0.*24 MHz/);
+    assert.match(code, /SPI1_CTLR1.*6 MHz, 16-bit/);
+    assert.match(code, /#define SPI1_DATAR REG16/);
+    assert.match(code, /T1H=6 clocks/);
+    assert.match(code, /park PC6 low while idle/);
+    assert.doesNotMatch(code, /DMA_CFGR3/);
+    assert.match(code, /csrrci %0, mstatus, 8/);
+    assert.match(code, /if \(irq_state\) __asm__ volatile/);
+});
+
+test('converts NeoPixel brightness and one-based individual color blocks', () => {
+    const target = {name: 'Sprite1', blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'begin', {}, {}, true),
+        begin: block('begin', 'uiapduino_neoBegin', 'brightness-set', {COUNT: [1, 'count'], BRIGHTNESS: [1, 'initial-brightness']}),
+        count: block('count', 'math_number', null, {}, {NUM: ['5', null]}),
+        'initial-brightness': block('initial-brightness', 'math_number', null, {}, {NUM: ['100', null]}),
+        'brightness-set': block('brightness-set', 'uiapduino_neoBrightness', 'pixel', {BRIGHTNESS: [1, 'brightness']}),
+        brightness: block('brightness', 'math_number', null, {}, {NUM: ['10', null]}),
+        pixel: block('pixel', 'uiapduino_neoSetColor', null, {INDEX: [1, 'index'], COLOR: [1, 'color']}),
+        index: block('index', 'math_number', null, {}, {NUM: ['5', null]}),
+        color: block('color', 'colour_picker', null, {}, {COLOUR: ['#123456', null]})
+    }};
+    const {ir, errors} = scratchToIR([target]);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(ir.scripts[0].body.map(node => node.type), ['neoBegin', 'neoBrightness', 'neoSetColor']);
+    assert.deepEqual(ir.scripts[0].body[2], {type: 'neoSetColor', index: 4, rgb: [0x12, 0x34, 0x56], sourceBlockId: 'pixel'});
+    const code = generateC(ir);
+    assert.match(code, /neo_set_brightness\(10u\); neo_show\(\);/);
+    assert.match(code, /neo_set_pixel\(4u, 18u, 52u, 86u\); neo_show\(\);/);
+});
+
+test('rejects NeoPixel pixel indexes outside the one-based supported range', () => {
+    const target = {name: 'Sprite1', blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'pixel', {}, {}, true),
+        pixel: block('pixel', 'uiapduino_neoSetColor', null, {INDEX: [1, 'index'], COLOR: [1, 'color']}),
+        index: block('index', 'math_number', null, {}, {NUM: ['0', null]}),
+        color: block('color', 'colour_picker', null, {}, {COLOUR: ['#123456', null]})
+    }};
+    const {errors} = scratchToIR([target]);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0].reason, /1 to 64/);
+});
+
+test('NeoPixel scales a separate copy before sending without changing original RGB', () => {
+ const code=generateC({version:1,scripts:[{event:'greenFlag',body:[{type:'neoBegin',count:64,brightness:10},{type:'neoBrightness',brightness:100}]}]});
+ const show=code.slice(code.indexOf('static void neo_show(void)\n{'),code.indexOf('static void neo_fill(u32 r, u32 g, u32 b)\n{'));
+ const wire=show.slice(show.indexOf('/* hand low SPI stream to PC6 */'));
+ assert.match(show,/neo_scaled_grb\[i\*3u\]=neo_scale8/);
+ assert.ok(show.indexOf('neo_scale8')<show.indexOf('csrrci'));
+ assert.doesNotMatch(wire,/neo_scale8|neo_pair|neo_send_byte|neo_pixels/);
+ assert.match(wire,/SPI1_DATAR=neo_enc2/);
+ assert.match(code,/neo_scaled_grb\[64u \* 3u\]/);
+ assert.match(code,/0xC0C0u, 0xC0FCu, 0xFCC0u, 0xFCFCu/);
 });

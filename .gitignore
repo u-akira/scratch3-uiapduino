@@ -2,6 +2,20 @@
 .DS_Store
 /.poc/
 
+# Local compiler outputs and board-side verification artifacts.
+.serena/
+.tmp-*
+/poc/ch32v003-wasm/build*/
+/poc/ch32v003-wasm/spi-comparison/
+/poc/ch32v003-wasm/neopixel-*.html
+/poc/ch32v003-wasm/spi-supply-*.html
+/poc/ch32v003-wasm/spi-supply-results.md
+/poc/ch32v003-wasm/generate-neopixel-diagnostic.mjs
+/poc/ch32v003-wasm/generate-spi-supply*.mjs
+/poc/ch32v003-wasm/src/main-neopixel-*.c
+/poc/ch32v003-wasm/src/main-spi-supply-*.c
+/docs/neopixel-investigation-ja.md
+
 # Claude Code の端末ごとの設定（許可したコマンドの一覧）。
 # 絶対パスとセッション ID が入るので、リポジトリには持たせない。
 .claude/

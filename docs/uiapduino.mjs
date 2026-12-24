@@ -4642,6 +4642,15 @@ var SKETCH_BIN_SIZE = 12288;
  */
 var SKETCH_BIN_PROTOCOL_VERSION = 8;
 
+function _defineProperty(e, r, t) {
+  return (r = toPropertyKey(r)) in e ? Object.defineProperty(e, r, {
+    value: t,
+    enumerable: true,
+    configurable: true,
+    writable: true
+  }) : e[r] = t, e;
+}
+
 function _createForOfIteratorHelper$3(r, e) { var t = "undefined" != typeof Symbol && r[Symbol.iterator] || r["@@iterator"]; if (!t) { if (Array.isArray(r) || (t = _unsupportedIterableToArray$3(r)) || e) { t && (r = t); var _n = 0, F = function F() {}; return { s: F, n: function n() { return _n >= r.length ? { done: true } : { done: false, value: r[_n++] }; }, e: function e(r) { throw r; }, f: F }; } throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."); } var o, a = true, u = false; return { s: function s() { t = t.call(r); }, n: function n() { var r = t.next(); return a = r.done, r; }, e: function e(r) { u = true, o = r; }, f: function f() { try { a || null == t.return || t.return(); } finally { if (u) throw o; } } }; }
 function _unsupportedIterableToArray$3(r, a) { if (r) { if ("string" == typeof r) return _arrayLikeToArray$3(r, a); var t = {}.toString.call(r).slice(8, -1); return "Object" === t && r.constructor && (t = r.constructor.name), "Map" === t || "Set" === t ? Array.from(r) : "Arguments" === t || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t) ? _arrayLikeToArray$3(r, a) : void 0; } }
 function _arrayLikeToArray$3(r, a) { (null == a || a > r.length) && (a = r.length); for (var e = 0, n = Array(a); e < a; e++) n[e] = r[e]; return n; }
@@ -4664,19 +4673,57 @@ function fieldValue(block, name) {
   return Array.isArray(field) ? field[0] : field === null || field === void 0 ? void 0 : field.value;
 }
 function literal(block) {
-  var _fieldValue, _block$opcode;
+  var _ref, _fieldValue, _fieldValue2, _block$opcode;
   if (!block) return undefined;
   if (Array.isArray(block)) {
     if (block[0] === 4 || block[0] === 10) return Number(block[1]);
     return undefined;
   }
   if (block.opcode === 'math_number' || block.opcode === 'math_positive_number') return Number(fieldValue(block, 'NUM'));
-  if (block.opcode === 'text') return String((_fieldValue = fieldValue(block, 'TEXT')) !== null && _fieldValue !== void 0 ? _fieldValue : '');
+  if (block.opcode === 'colour_picker') return String((_ref = (_fieldValue = fieldValue(block, 'COLOUR')) !== null && _fieldValue !== void 0 ? _fieldValue : fieldValue(block, 'COLOR')) !== null && _ref !== void 0 ? _ref : '');
+  if (block.opcode === 'text') return String((_fieldValue2 = fieldValue(block, 'TEXT')) !== null && _fieldValue2 !== void 0 ? _fieldValue2 : '');
   if ((_block$opcode = block.opcode) !== null && _block$opcode !== void 0 && _block$opcode.startsWith("".concat(extensionPrefix, "menu_"))) {
     var fields = Object.values(block.fields || {}).map(function (field) {
       return Array.isArray(field) ? field[0] : field === null || field === void 0 ? void 0 : field.value;
     });
     if (fields.length === 1) return Number(fields[0]);
+  }
+  return undefined;
+}
+function expression(blocks, block) {
+  if (block === true || block === false) return block ? '1' : '0';
+  var value = literal(block);
+  if (value !== undefined) {
+    if (typeof value === 'string') return JSON.stringify(value);
+    return Number.isFinite(value) ? String(value) : undefined;
+  }
+  if (!block || Array.isArray(block)) return undefined;
+  var input = function input(name) {
+    var _block$inputs;
+    return readInput(blocks, name, (_block$inputs = block.inputs) === null || _block$inputs === void 0 ? void 0 : _block$inputs[name]);
+  };
+  var opcode = block.opcode;
+  var binary = {
+    operator_add: '+',
+    operator_subtract: '-',
+    operator_multiply: '*',
+    operator_divide: '/',
+    operator_mod: '%',
+    operator_equals: '==',
+    operator_lt: '<',
+    operator_gt: '>',
+    operator_and: '&&',
+    operator_or: '||'
+  }[opcode];
+  if (binary) {
+    var _input, _input2;
+    var left = expression(blocks, (_input = input('NUM1')) !== null && _input !== void 0 ? _input : input('OPERAND1'));
+    var right = expression(blocks, (_input2 = input('NUM2')) !== null && _input2 !== void 0 ? _input2 : input('OPERAND2'));
+    return left !== undefined && right !== undefined ? "(".concat(left, " ").concat(binary, " ").concat(right, ")") : undefined;
+  }
+  if (opcode === 'operator_not') {
+    var operand = expression(blocks, input('OPERAND'));
+    return operand !== undefined ? "(!".concat(operand, ")") : undefined;
   }
   return undefined;
 }
@@ -4716,7 +4763,15 @@ var blockLabels = {
   control_if_else: 'if / else',
   uiapduino_pinMode: 'set pin [PIN] to [MODE]',
   uiapduino_digitalWrite: 'set digital pin [PIN] to [VALUE]',
-  uiapduino_digitalRead: 'digital pin [PIN] is on'
+  uiapduino_digitalRead: 'digital pin [PIN] is on',
+  uiapduino_neoBegin: 'start NeoPixel with [COUNT] LEDs at [BRIGHTNESS] % brightness',
+  uiapduino_neoBrightness: 'set NeoPixel brightness to [BRIGHTNESS] %',
+  uiapduino_neoSetColor: 'set NeoPixel [INDEX] to [COLOR]',
+  uiapduino_neoFill: 'set all NeoPixels to [COLOR]',
+  uiapduino_neoShow: 'show NeoPixels',
+  uiapduino_neoClear: 'turn off all NeoPixels',
+  uiapduino_neoRainbow: 'show a rainbow on NeoPixels offset [OFFSET]',
+  uiapduino_neoShift: 'shift NeoPixels by [STEP]'
 };
 function projectTargetsFromRuntime(runtime) {
   return (runtime.targets || []).map(function (target) {
@@ -4806,8 +4861,8 @@ function scratchToIR(targets) {
                 return 0; // break
               }
               var input = function input(name) {
-                var _block$inputs;
-                return readInput(blocks, name, (_block$inputs = block.inputs) === null || _block$inputs === void 0 ? void 0 : _block$inputs[name]);
+                var _block$inputs2;
+                return readInput(blocks, name, (_block$inputs2 = block.inputs) === null || _block$inputs2 === void 0 ? void 0 : _block$inputs2[name]);
               };
               if (block.opcode === 'control_forever' || block.opcode === 'control_repeat') {
                 var substack = input('SUBSTACK');
@@ -4826,6 +4881,15 @@ function scratchToIR(targets) {
                     sourceBlockId: block.id
                   });
                 }
+              } else if (block.opcode === 'control_if' || block.opcode === 'control_if_else') {
+                var condition = expression(blocks, input('CONDITION'));
+                if (condition === undefined) errors.push(issue(block, target, 'if 条件は数値・文字列リテラルと基本演算子で構成してください。'));else body.push({
+                  type: 'if',
+                  condition: condition,
+                  body: parseSubstack(input('SUBSTACK'), blocks, target, errors),
+                  elseBody: block.opcode === 'control_if_else' ? parseSubstack(input('SUBSTACK2'), blocks, target, errors) : undefined,
+                  sourceBlockId: block.id
+                });
               } else {
                 var statement = parseStatement(block, input, target, errors);
                 if (statement) body.push(statement);
@@ -4892,8 +4956,8 @@ function parseSubstack(first, blocks, target, errors) {
     }
     visited.add(block.id);
     var input = function input(name) {
-      var _block$inputs2;
-      return readInput(blocks, name, (_block$inputs2 = block.inputs) === null || _block$inputs2 === void 0 ? void 0 : _block$inputs2[name]);
+      var _block$inputs3;
+      return readInput(blocks, name, (_block$inputs3 = block.inputs) === null || _block$inputs3 === void 0 ? void 0 : _block$inputs3[name]);
     };
     if (block.opcode === 'control_forever' || block.opcode === 'control_repeat') {
       var nested = parseSubstack(input('SUBSTACK'), blocks, target, errors);
@@ -4910,6 +4974,15 @@ function parseSubstack(first, blocks, target, errors) {
           sourceBlockId: block.id
         });
       }
+    } else if (block.opcode === 'control_if' || block.opcode === 'control_if_else') {
+      var condition = expression(blocks, input('CONDITION'));
+      if (condition === undefined) errors.push(issue(block, target, 'if 条件は数値・文字列リテラルと基本演算子で構成してください。'));else body.push({
+        type: 'if',
+        condition: condition,
+        body: parseSubstack(input('SUBSTACK'), blocks, target, errors),
+        elseBody: block.opcode === 'control_if_else' ? parseSubstack(input('SUBSTACK2'), blocks, target, errors) : undefined,
+        sourceBlockId: block.id
+      });
     } else {
       var statement = parseStatement(block, input, target, errors);
       if (statement) body.push(statement);
@@ -4921,6 +4994,68 @@ function parseSubstack(first, blocks, target, errors) {
 function parseStatement(block, input, target, errors) {
   var _block$opcode3;
   var opcode = (_block$opcode3 = block.opcode) !== null && _block$opcode3 !== void 0 && _block$opcode3.startsWith(extensionPrefix) ? block.opcode.slice(extensionPrefix.length) : block.opcode;
+  if (['neoBegin', 'neoBrightness', 'neoSetColor', 'neoFill', 'neoShow', 'neoClear', 'neoRainbow', 'neoShift'].includes(opcode)) {
+    var fail = function fail(reason) {
+      errors.push(issue(block, target, reason));
+      return null;
+    };
+    if (opcode === 'neoBegin') {
+      var count = literal(input('COUNT'));
+      var brightness = literal(input('BRIGHTNESS'));
+      if (!Number.isInteger(count) || count < 1 || count > 64) return fail('NeoPixel数は1〜64の整数リテラルにしてください。');
+      if (!Number.isInteger(brightness) || brightness < 0 || brightness > 100) return fail('NeoPixel明るさは0〜100の整数リテラルにしてください。');
+      return {
+        type: 'neoBegin',
+        count: count,
+        brightness: brightness,
+        sourceBlockId: block.id
+      };
+    }
+    if (opcode === 'neoBrightness') {
+      var _brightness = literal(input('BRIGHTNESS'));
+      if (!Number.isInteger(_brightness) || _brightness < 0 || _brightness > 100) return fail('NeoPixel brightness must be an integer from 0 to 100.');
+      return {
+        type: 'neoBrightness',
+        brightness: _brightness,
+        sourceBlockId: block.id
+      };
+    }
+    if (opcode === 'neoSetColor') {
+      var index = literal(input('INDEX'));
+      var color = literal(input('COLOR'));
+      var match = typeof color === 'string' && /^#?([0-9a-f]{6})$/i.exec(color.trim());
+      if (!Number.isInteger(index) || index < 1 || index > 64) return fail('NeoPixel index must be an integer from 1 to 64.');
+      if (!match) return fail('NeoPixel color must be a literal color value.');
+      var hex = match[1];
+      return {
+        type: 'neoSetColor',
+        index: index - 1,
+        rgb: [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)],
+        sourceBlockId: block.id
+      };
+    }
+    if (opcode === 'neoFill') {
+      var _color = literal(input('COLOR'));
+      var _match = typeof _color === 'string' && /^#?([0-9a-f]{6})$/i.exec(_color.trim());
+      if (!_match) return fail('NeoPixel色は固定色リテラルにしてください。');
+      var _hex = _match[1];
+      return {
+        type: 'neoFill',
+        rgb: [parseInt(_hex.slice(0, 2), 16), parseInt(_hex.slice(2, 4), 16), parseInt(_hex.slice(4, 6), 16)],
+        sourceBlockId: block.id
+      };
+    }
+    if (opcode === 'neoShow' || opcode === 'neoClear') return {
+      type: opcode,
+      sourceBlockId: block.id
+    };
+    var key = opcode === 'neoRainbow' ? 'OFFSET' : 'STEP';
+    var value = literal(input(key));
+    if (!Number.isInteger(value) || opcode === 'neoShift' && (value < -2147483648 || value > 2147483647)) return fail("NeoPixel ".concat(key, " \u306F").concat(opcode === 'neoShift' ? '32ビット符号付き整数の' : '', "\u6574\u6570\u30EA\u30C6\u30E9\u30EB\u306B\u3057\u3066\u304F\u3060\u3055\u3044\u3002"));
+    return _defineProperty(_defineProperty({
+      type: opcode
+    }, opcode === 'neoRainbow' ? 'offset' : 'step', opcode === 'neoRainbow' ? (Math.round(value * 1536 / 100) % 1536 + 1536) % 1536 : value), "sourceBlockId", block.id);
+  }
   if (opcode === 'pinMode' || opcode === 'digitalWrite') {
     var _literal, _literal3;
     var pin = (_literal = literal(input('PIN'))) !== null && _literal !== void 0 ? _literal : Number(fieldValue(block, 'PIN'));
@@ -4939,18 +5074,18 @@ function parseStatement(block, input, target, errors) {
         sourceBlockId: block.id
       };
     }
-    var value = (_literal3 = literal(input('VALUE'))) !== null && _literal3 !== void 0 ? _literal3 : Number(fieldValue(block, 'VALUE'));
-    if (value !== 0 && value !== 1) errors.push(issue(block, target, '出力値はHIGH (1)またはLOW (0)にしてください。'));
+    var _value = (_literal3 = literal(input('VALUE'))) !== null && _literal3 !== void 0 ? _literal3 : Number(fieldValue(block, 'VALUE'));
+    if (_value !== 0 && _value !== 1) errors.push(issue(block, target, '出力値はHIGH (1)またはLOW (0)にしてください。'));
     return {
       type: 'digitalWrite',
       pin: 2,
-      value: value,
+      value: _value,
       sourceBlockId: block.id
     };
   }
   if (opcode === 'control_wait') {
-    var _block$inputs3;
-    var rawDuration = (_block$inputs3 = block.inputs) === null || _block$inputs3 === void 0 ? void 0 : _block$inputs3.DURATION;
+    var _block$inputs4;
+    var rawDuration = (_block$inputs4 = block.inputs) === null || _block$inputs4 === void 0 ? void 0 : _block$inputs4.DURATION;
     var durationBlock = input('DURATION');
     var seconds = literal(durationBlock);
     if (!Number.isFinite(seconds) || seconds < 0 || !Number.isSafeInteger(Math.round(seconds * 1000))) {
@@ -4966,6 +5101,13 @@ function parseStatement(block, input, target, errors) {
   return null;
 }
 
+// CH32V003 WS2812 driver, kept separate from the Scratch IR adapter.
+// This emitter is deliberately freestanding C because the browser compiler
+// accepts one C translation unit and has no Arduino/C++ include environment.
+function generateNeoPixelDriverC() {
+  return ['static u8 neo_pixels[64u * 3u];', 'static u8 neo_scaled_grb[64u * 3u];', 'static const u16 neo_enc2[4] = {0xC0C0u, 0xC0FCu, 0xFCC0u, 0xFCFCu};', 'static u32 neo_count;', 'static u32 neo_brightness;', 'static u32 neo_div_u32(u32 value, u32 divisor)', '{ u32 quotient=0u, remainder=0u, bit; for(bit=32u;bit>0u;--bit) { remainder=(remainder<<1)|((value>>(bit-1u))&1u); if(remainder>=divisor) { remainder-=divisor; quotient|=(1u<<(bit-1u)); } } return quotient; }', 'static u32 neo_mod_u32(u32 value, u32 divisor)', '{ u32 remainder=0u, bit; for(bit=32u;bit>0u;--bit) { remainder=(remainder<<1)|((value>>(bit-1u))&1u); if(remainder>=divisor) remainder-=divisor; } return remainder; }', 'static u32 neo_scale8(u32 value, u32 scale)', '{ u32 product=0u, a=value, b=scale; while(b) { if(b&1u) product+=a; a<<=1; b>>=1; } return product>>8; }', 'static void neo_show(void);', 'static void neo_begin(u32 count, u32 brightness);', 'static void neo_set_pixel(u32 index, u32 r, u32 g, u32 b);', 'static void neo_set_brightness(u32 brightness);', 'static void neo_fill(u32 r, u32 g, u32 b);', 'static void neo_rainbow(u32 offset);', 'static void neo_shift(int step);', '', '/* Match NeoPixelmin: 6 MHz SPI, one 8-bit symbol per WS2812 bit. */', 'static void neo_put16(u32 value) { while ((SPI1_STATR & (1u << 1)) == 0u) { } SPI1_DATAR = value & 0xFFFFu; }', '/* T1H=6 clocks at 6 MHz follows NeoPixelmin guidance for a first pixel that reads ones as zero. */', '', 'static void neo_begin(u32 count, u32 brightness)', '{', '    u32 i;', '    if (count < 1u) count = 1u; if (count > 64u) count = 64u;', '    neo_count = count; neo_set_brightness(brightness);', '    for (i = 0u; i < count * 3u; ++i) neo_pixels[i] = 0u;', '    RCC_APB2PCEN |= (1u << 4) | (1u << 12);', '    GPIOC_BCR = (1u << 6); GPIOC_CFGLR = (GPIOC_CFGLR & ~(0xFu << 24)) | (0x3u << 24); /* park PC6 low while idle */', '    SPI1_CTLR1 = (1u << 2) | (1u << 3) | (1u << 8) | (1u << 9) | (1u << 11) | (1u << 14) | (1u << 15); /* master, /4=6 MHz, 16-bit, one-line TX */', '    SPI1_CTLR1 |= (1u << 6);', '    uiap_wait_milliseconds(1u);', '}', 'static void neo_set_brightness(u32 brightness) { brightness = brightness > 100u ? 100u : brightness; neo_brightness = neo_div_u32(brightness * 255u + 50u, 100u) + 1u; }', 'static void neo_set_pixel(u32 index, u32 r, u32 g, u32 b) { if (index >= neo_count) return; neo_pixels[index*3u]=r&255u; neo_pixels[index*3u+1u]=g&255u; neo_pixels[index*3u+2u]=b&255u; }', '', 'static void neo_show(void)', '{', '    u32 i; u32 v; u32 irq_state;', '    /* Scale a copy: neo_pixels always retains the original RGB values. */', '    for (i=0u; i<neo_count; ++i) {', '        neo_scaled_grb[i*3u]=neo_scale8(neo_pixels[i*3u+1u],neo_brightness);', '        neo_scaled_grb[i*3u+1u]=neo_scale8(neo_pixels[i*3u],neo_brightness);', '        neo_scaled_grb[i*3u+2u]=neo_scale8(neo_pixels[i*3u+2u],neo_brightness);', '    }', '    /* Preserve the caller interrupt state and mask IRQs only during the frame. */', '    __asm__ volatile ("csrrci %0, mstatus, 8" : "=r" (irq_state) :: "memory");', '    neo_put16(0u); neo_put16(0u);', '    while ((SPI1_STATR & (1u << 1)) == 0u) { }', '    GPIOC_CFGLR = (GPIOC_CFGLR & ~(0xFu << 24)) | (0xBu << 24); /* hand low SPI stream to PC6 */', '    for (i=0u; i<neo_count*3u; ++i) {', '        v=neo_scaled_grb[i];', '        while (!(SPI1_STATR&2u)) {} SPI1_DATAR=neo_enc2[(v>>6)&3u];', '        while (!(SPI1_STATR&2u)) {} SPI1_DATAR=neo_enc2[(v>>4)&3u];', '        while (!(SPI1_STATR&2u)) {} SPI1_DATAR=neo_enc2[(v>>2)&3u];', '        while (!(SPI1_STATR&2u)) {} SPI1_DATAR=neo_enc2[v&3u];', '    }', '    neo_put16(0u); while ((SPI1_STATR & (1u << 1)) == 0u) { }', '    GPIOC_BCR = (1u << 6); GPIOC_CFGLR = (GPIOC_CFGLR & ~(0xFu << 24)) | (0x3u << 24); /* return PC6 to low GPIO before SPI idles high */', '    while (SPI1_STATR & (1u << 7)) { }', '    __asm__ volatile ("andi %0, %0, 8" : "+r" (irq_state));', '    if (irq_state) __asm__ volatile ("csrs mstatus, %0" :: "r" (irq_state) : "memory");', '    uiap_wait_milliseconds(1u);', '}', '', 'static void neo_fill(u32 r, u32 g, u32 b)', '{ u32 i; for (i = 0u; i < neo_count; ++i) neo_set_pixel(i,r,g,b); neo_show(); }', 'static void neo_clear(void) { u32 i; for (i=0u;i<neo_count;++i) neo_set_pixel(i,0u,0u,0u); neo_show(); }', 'static u32 neo_component(u32 hue)', '{ u32 sector = hue / 256u; u32 f = hue % 256u; if (sector == 0u) return 255u; if (sector == 1u) return 255u - f; if (sector == 2u) return 0u; if (sector == 3u) return 0u; if (sector == 4u) return f; return 255u; }', 'static void neo_rainbow(u32 offset)', '{ u32 i; for(i=0u;i<neo_count;++i) { u32 h=neo_div_u32(i*1536u,neo_count)+offset; if(h>=1536u) h-=1536u; neo_set_pixel(i,neo_component(h),neo_component((h+1024u>=1536u)?h+1024u-1536u:h+1024u),neo_component((h+512u>=1536u)?h+512u-1536u:h+512u)); } neo_show(); }', 'static void neo_shift(int step)', '{ u32 i, n=neo_count, amount; if(!n) return; amount=neo_mod_u32(step<0?0u-(u32)step:(u32)step,n); if(step<0 && amount) amount=n-amount; while(amount--) { u8 r=neo_pixels[(n-1u)*3u],g=neo_pixels[(n-1u)*3u+1u],b=neo_pixels[(n-1u)*3u+2u]; for(i=n-1u;i>0u;--i) { neo_pixels[i*3u]=neo_pixels[(i-1u)*3u]; neo_pixels[i*3u+1u]=neo_pixels[(i-1u)*3u+1u]; neo_pixels[i*3u+2u]=neo_pixels[(i-1u)*3u+2u]; } neo_pixels[0]=r; neo_pixels[1]=g; neo_pixels[2]=b; } neo_show(); }'].join('\n');
+}
+
 function _createForOfIteratorHelper$2(r, e) { var t = "undefined" != typeof Symbol && r[Symbol.iterator] || r["@@iterator"]; if (!t) { if (Array.isArray(r) || (t = _unsupportedIterableToArray$2(r)) || e) { t && (r = t); var _n = 0, F = function F() {}; return { s: F, n: function n() { return _n >= r.length ? { done: true } : { done: false, value: r[_n++] }; }, e: function e(r) { throw r; }, f: F }; } throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."); } var o, a = true, u = false; return { s: function s() { t = t.call(r); }, n: function n() { var r = t.next(); return a = r.done, r; }, e: function e(r) { u = true, o = r; }, f: function f() { try { a || null == t.return || t.return(); } finally { if (u) throw o; } } }; }
 function _unsupportedIterableToArray$2(r, a) { if (r) { if ("string" == typeof r) return _arrayLikeToArray$2(r, a); var t = {}.toString.call(r).slice(8, -1); return "Object" === t && r.constructor && (t = r.constructor.name), "Map" === t || "Set" === t ? Array.from(r) : "Arguments" === t || /^(?:Ui|I)nt(?:8|16|32)(?:Clamped)?Array$/.test(t) ? _arrayLikeToArray$2(r, a) : void 0; } }
 function _arrayLikeToArray$2(r, a) { (null == a || a > r.length) && (a = r.length); for (var e = 0, n = Array(a); e < a; e++) n[e] = r[e]; return n; }
@@ -4978,7 +5120,7 @@ function generateC(ir) {
   }
   var script = ir.scripts[0];
   if (script.event !== 'greenFlag') throw new Error('未対応の開始イベントです。');
-  var lines = ['/* Generated from Scratch IR v1. D2 maps to CH32V003 PC0. */', 'typedef unsigned int u32;', '#define REG32(address) (*(volatile u32 *)(address))', '#define RCC_APB2PCEN REG32(0x40021018u)', '#define GPIOC_CFGLR REG32(0x40011000u)', '#define GPIOC_BSHR REG32(0x40011010u)', '#define GPIOC_BCR REG32(0x40011014u)', '#define STK_CTLR REG32(0xE000F000u)', '#define STK_SR REG32(0xE000F004u)', '#define STK_CNTR REG32(0xE000F008u)', '#define STK_CMPR REG32(0xE000F010u)', '#define FLASH_KEYR REG32(0x40022004u)', '#define FLASH_STATR REG32(0x4002200Cu)', '#define FLASH_CTLR REG32(0x40022010u)', '#define FLASH_BOOT_MODEKEYR REG32(0x40022028u)', '#define PFIC_CFGR REG32(0xE000E048u)', '#define GPIOD_CFGLR REG32(0x40011400u)', '#define GPIOD_BCR REG32(0x40011414u)', '', 'static void uiap_wait_milliseconds(u32 milliseconds);', '', 'static void uiap_hold_usb_dm_low(void)', '{', '    RCC_APB2PCEN |= (1u << 5);', '    GPIOD_BCR = (1u << 4);', '    GPIOD_CFGLR = (GPIOD_CFGLR & ~(0xFu << 16)) | (1u << 16);', '}', '', 'static void uiap_system_reset(void)', '{', '    PFIC_CFGR = 0xBEEF0080u;', '    for (;;) { }', '}', '', 'static void uiap_enable_reset_to_bootloader(void)', '{', '    if (FLASH_STATR & (1u << 14)) {', '        uiap_hold_usb_dm_low();', '        uiap_wait_milliseconds(10u);', '        uiap_system_reset();', '    }', '    FLASH_KEYR = 0x45670123u;', '    FLASH_KEYR = 0xCDEF89ABu;', '    FLASH_BOOT_MODEKEYR = 0x45670123u;', '    FLASH_BOOT_MODEKEYR = 0xCDEF89ABu;', '    FLASH_STATR &= ~(1u << 14);', '    FLASH_STATR |= (1u << 14);', '    FLASH_CTLR |= (1u << 7);', '    uiap_hold_usb_dm_low();', '}', '', 'static void uiap_init(void)', '{', '    RCC_APB2PCEN |= (1u << 4);', '    GPIOC_BCR = 1u;', '    GPIOC_CFGLR = (GPIOC_CFGLR & ~0xFu) | 0x1u;', '}', '', 'static void uiap_d2_write(u32 value)', '{', '    if (value) GPIOC_BSHR = 1u;', '    else GPIOC_BCR = 1u;', '}', '', 'static void uiap_wait_milliseconds(u32 milliseconds);', '', 'static void uiap_wait_seconds(u32 seconds)', '{', '    while (seconds--) uiap_wait_milliseconds(1000u);', '}', '', 'static void uiap_wait_milliseconds(u32 milliseconds)', '{', '    if (!milliseconds) return;', '    STK_CTLR = 0u;', '    STK_CNTR = 0u;', '    STK_CMPR = 1000u; /* Reset default: 24 MHz HSI / 3 HCLK / 8 = 1 MHz; 1 ms */', '    STK_SR = 0u;', '    STK_CTLR = 0x9u; /* auto-reload and enable; clock is HCLK/8 */', '    while (milliseconds--) {', '        while ((STK_SR & 1u) == 0u) { }', '        STK_SR = 0u;', '    }', '    STK_CTLR = 0u;', '}', '', 'int main(void)', '{', '    uiap_enable_reset_to_bootloader();', '    uiap_init();'];
+  var lines = ['/* Generated from Scratch IR v1. D2 maps to CH32V003 PC0. */', 'typedef unsigned int u32;', 'typedef unsigned char u8;', 'typedef unsigned short u16;', '#define REG32(address) (*(volatile u32 *)(address))', '#define REG16(address) (*(volatile u16 *)(address))', '#define RCC_CFGR0 REG32(0x40021004u)', '#define RCC_APB2PCEN REG32(0x40021018u)', '#define GPIOC_CFGLR REG32(0x40011000u)', '#define GPIOC_BSHR REG32(0x40011010u)', '#define GPIOC_BCR REG32(0x40011014u)', '#define SPI1_CTLR1 REG16(0x40013000u)', '#define SPI1_STATR REG16(0x40013008u)', '#define SPI1_DATAR REG16(0x4001300Cu)', '#define STK_CTLR REG32(0xE000F000u)', '#define STK_SR REG32(0xE000F004u)', '#define STK_CNTR REG32(0xE000F008u)', '#define STK_CMPR REG32(0xE000F010u)', '#define FLASH_KEYR REG32(0x40022004u)', '#define FLASH_STATR REG32(0x4002200Cu)', '#define FLASH_CTLR REG32(0x40022010u)', '#define FLASH_BOOT_MODEKEYR REG32(0x40022028u)', '#define PFIC_CFGR REG32(0xE000E048u)', '#define GPIOD_CFGLR REG32(0x40011400u)', '#define GPIOD_BCR REG32(0x40011414u)', '', 'static void uiap_wait_milliseconds(u32 milliseconds);'].concat(_toConsumableArray(generateNeoPixelDriverC().split('\n')), ['', 'static void uiap_hold_usb_dm_low(void)', '{', '    RCC_APB2PCEN |= (1u << 5);', '    GPIOD_BCR = (1u << 4);', '    GPIOD_CFGLR = (GPIOD_CFGLR & ~(0xFu << 16)) | (1u << 16);', '}', '', 'static void uiap_system_reset(void)', '{', '    PFIC_CFGR = 0xBEEF0080u;', '    for (;;) { }', '}', '', 'static void uiap_enable_reset_to_bootloader(void)', '{', '    if (FLASH_STATR & (1u << 14)) {', '        uiap_hold_usb_dm_low();', '        uiap_wait_milliseconds(10u);', '        uiap_system_reset();', '    }', '    FLASH_KEYR = 0x45670123u;', '    FLASH_KEYR = 0xCDEF89ABu;', '    FLASH_BOOT_MODEKEYR = 0x45670123u;', '    FLASH_BOOT_MODEKEYR = 0xCDEF89ABu;', '    FLASH_STATR &= ~(1u << 14);', '    FLASH_STATR |= (1u << 14);', '    FLASH_CTLR |= (1u << 7);', '    uiap_hold_usb_dm_low();', '}', '', 'static void uiap_init(void)', '{', '    RCC_APB2PCEN |= (1u << 4);', '    GPIOC_BCR = 1u;', '    GPIOC_CFGLR = (GPIOC_CFGLR & ~0xFu) | 0x1u;', '}', '', 'static void uiap_d2_write(u32 value)', '{', '    if (value) GPIOC_BSHR = 1u;', '    else GPIOC_BCR = 1u;', '}', '', 'static void uiap_wait_milliseconds(u32 milliseconds);', '', 'static void uiap_wait_seconds(u32 seconds)', '{', '    while (seconds--) uiap_wait_milliseconds(1000u);', '}', '', 'static void uiap_wait_milliseconds(u32 milliseconds)', '{', '    if (!milliseconds) return;', '    STK_CTLR = 0u;', '    STK_CNTR = 0u;', '    STK_CMPR = 3000u; /* 24 MHz HCLK / 8 = 3 MHz; 1 ms */', '    STK_SR = 0u;', '    STK_CTLR = 0x9u; /* auto-reload and enable; clock is HCLK/8 */', '    while (milliseconds--) {', '        while ((STK_SR & 1u) == 0u) { }', '        STK_SR = 0u;', '    }', '    STK_CTLR = 0u;', '}', '', 'int main(void)', '{', '    RCC_CFGR0 &= ~(0xFu << 4); /* HSI 24 MHz, HCLK/PCLK2 24 MHz for 6 MHz NeoPixel SPI */', '    uiap_enable_reset_to_bootloader();', '    uiap_init();']);
   var _emit = function emit(nodes, level) {
     var _iterator = _createForOfIteratorHelper$2(nodes || []),
       _step;
@@ -4989,7 +5131,27 @@ function generateC(ir) {
           if (node.pin !== 2 || node.mode !== 1) throw new Error('C生成ではD2の出力モード（1）だけ対応します。');
           continue; // uiap_init configures D2 once.
         }
-        if (node.type === 'digitalWrite' && node.pin === 2 && (node.value === 0 || node.value === 1)) {
+        if (node.type === 'neoBegin' && Number.isInteger(node.count) && node.count >= 1 && node.count <= 64 && Number.isInteger(node.brightness) && node.brightness >= 0 && node.brightness <= 100) {
+          lines.push("".concat(indent(level), "neo_begin(").concat(node.count, "u, ").concat(node.brightness, "u);"));
+        } else if (node.type === 'neoBrightness' && Number.isInteger(node.brightness) && node.brightness >= 0 && node.brightness <= 100) {
+          lines.push("".concat(indent(level), "neo_set_brightness(").concat(node.brightness, "u); neo_show();"));
+        } else if (node.type === 'neoSetColor' && Number.isInteger(node.index) && node.index >= 0 && node.index < 64 && Array.isArray(node.rgb) && node.rgb.length === 3 && node.rgb.every(function (v) {
+          return Number.isInteger(v) && v >= 0 && v <= 255;
+        })) {
+          lines.push("".concat(indent(level), "neo_set_pixel(").concat(node.index, "u, ").concat(node.rgb[0], "u, ").concat(node.rgb[1], "u, ").concat(node.rgb[2], "u); neo_show();"));
+        } else if (node.type === 'neoFill' && Array.isArray(node.rgb) && node.rgb.length === 3 && node.rgb.every(function (v) {
+          return Number.isInteger(v) && v >= 0 && v <= 255;
+        })) {
+          lines.push("".concat(indent(level), "neo_fill(").concat(node.rgb[0], "u, ").concat(node.rgb[1], "u, ").concat(node.rgb[2], "u);"));
+        } else if (node.type === 'neoShow') {
+          lines.push("".concat(indent(level), "neo_show();"));
+        } else if (node.type === 'neoClear') {
+          lines.push("".concat(indent(level), "neo_clear();"));
+        } else if (node.type === 'neoRainbow' && Number.isInteger(node.offset)) {
+          lines.push("".concat(indent(level), "neo_rainbow(").concat(node.offset >>> 0, "u);"));
+        } else if (node.type === 'neoShift' && Number.isInteger(node.step) && node.step >= -2147483648 && node.step <= 2147483647) {
+          lines.push("".concat(indent(level), "neo_shift(").concat(node.step, ");"));
+        } else if (node.type === 'digitalWrite' && node.pin === 2 && (node.value === 0 || node.value === 1)) {
           lines.push("".concat(indent(level), "uiap_d2_write(").concat(node.value, "u);"));
         } else if (node.type === 'wait' && Number.isFinite(node.seconds) && node.seconds >= 0) {
           var totalMs = Math.round(node.seconds * 1000);
@@ -5001,6 +5163,14 @@ function generateC(ir) {
           var id = "repeat_".concat(safeId(node.sourceBlockId));
           lines.push("".concat(indent(level), "for (u32 ").concat(id, " = 0; ").concat(id, " < ").concat(node.count, "u; ++").concat(id, ") {"));
           _emit(node.body, level + 1);
+          lines.push("".concat(indent(level), "}"));
+        } else if (node.type === 'if' && typeof node.condition === 'string') {
+          lines.push("".concat(indent(level), "if (").concat(node.condition, ") {"));
+          _emit(node.body, level + 1);
+          if (node.elseBody) {
+            lines.push("".concat(indent(level), "} else {"));
+            _emit(node.elseBody, level + 1);
+          }
           lines.push("".concat(indent(level), "}"));
         } else if (node.type === 'forever') {
           lines.push("".concat(indent(level), "for (;;) {"));
@@ -5119,15 +5289,6 @@ function formatBlockErrors(errors) {
   return errors.map(function (error) {
     return "".concat(error.target, " / ").concat(error.blockName || error.opcode, " / ").concat(error.opcode, " / block ").concat(error.blockId, ": ").concat(error.reason);
   }).join('\n');
-}
-
-function _defineProperty(e, r, t) {
-  return (r = toPropertyKey(r)) in e ? Object.defineProperty(e, r, {
-    value: t,
-    enumerable: true,
-    configurable: true,
-    writable: true
-  }) : e[r] = t, e;
 }
 
 function _createForOfIteratorHelper$1(r, e) { var t = "undefined" != typeof Symbol && r[Symbol.iterator] || r["@@iterator"]; if (!t) { if (Array.isArray(r) || (t = _unsupportedIterableToArray$1(r)) || e) { t && (r = t); var _n = 0, F = function F() {}; return { s: F, n: function n() { return _n >= r.length ? { done: true } : { done: false, value: r[_n++] }; }, e: function e(r) { throw r; }, f: F }; } throw new TypeError("Invalid attempt to iterate non-iterable instance.\nIn order to be iterable, non-array objects must have a [Symbol.iterator]() method."); } var o, a = true, u = false; return { s: function s() { t = t.call(r); }, n: function n() { var r = t.next(); return a = r.done, r; }, e: function e(r) { u = true, o = r; }, f: function f() { try { a || null == t.return || t.return(); } finally { if (u) throw o; } } }; }

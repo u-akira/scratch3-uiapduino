@@ -140,10 +140,6 @@ function _asyncToGenerator(n) {
   };
 }
 
-function _classCallCheck(a, n) {
-  if (!(a instanceof n)) throw new TypeError("Cannot call a class as a function");
-}
-
 function _typeof$1(o) {
   "@babel/helpers - typeof";
 
@@ -152,6 +148,10 @@ function _typeof$1(o) {
   } : function (o) {
     return o && "function" == typeof Symbol && o.constructor === Symbol && o !== Symbol.prototype ? "symbol" : typeof o;
   }, _typeof$1(o);
+}
+
+function _classCallCheck(a, n) {
+  if (!(a instanceof n)) throw new TypeError("Cannot call a class as a function");
 }
 
 function toPrimitive(t, r) {
@@ -6488,9 +6488,9 @@ var message = {
     en: 'already flashing'
   },
   standaloneBuild: {
-    ja: '単独動作用に書き込む',
-    'ja-Hira': 'たんどくどうさよう BIN をつくる',
-    en: 'Write standalone firmware'
+    ja: '単独動作用に書き込む（✓ 対応 / × 未対応）',
+    'ja-Hira': 'たんどくどうさよう BIN をつくる（✓ たいおう / × みたいおう）',
+    en: 'Write standalone firmware (✓ supported / × unsupported)'
   },
   standaloneRestore: {
     ja: 'Scratchから使う',
@@ -7289,6 +7289,14 @@ var Scratch3Uiapduino = /*#__PURE__*/function () {
         // カテゴリ見出しに接続状態ボタンを出す。未接続なら「!」になる。
         showStatusButton: true,
         blocks: [{
+          opcode: 'openStandaloneBuild',
+          blockType: BlockType.COMMAND,
+          text: this._getText('standaloneBuild')
+        }, {
+          opcode: 'openFirmwareRestore',
+          blockType: BlockType.COMMAND,
+          text: this._getText('standaloneRestore')
+        }, '---', {
           opcode: 'connect',
           // opcode は既存プロジェクト互換のため 'connect' のまま。
           // 実装メソッドは Peripheral Extension API の connect(peripheralId) と
@@ -7988,18 +7996,6 @@ var Scratch3Uiapduino = /*#__PURE__*/function () {
           opcode: 'clearQueue',
           text: this._getText('clearQueue'),
           blockType: BlockType.COMMAND
-        },
-        // 書き込みは保守のための操作で、作品を作るのに使うものではない。
-        // だから末尾に置く。同じ 2 つを、スケッチが噛み合わないときの
-        // 説明の中にも出す (getInfo() の下の方)。
-        '---', {
-          opcode: 'openStandaloneBuild',
-          blockType: BlockType.COMMAND,
-          text: this._getText('standaloneBuild')
-        }, {
-          opcode: 'openFirmwareRestore',
-          blockType: BlockType.COMMAND,
-          text: this._getText('standaloneRestore')
         }].concat(_toConsumableArray(this._flashBlocks())),
         menus: {
           MODE: {
@@ -8125,25 +8121,44 @@ var Scratch3Uiapduino = /*#__PURE__*/function () {
         }
       };
 
-      // WebHID が無いブラウザなら、説明だけを出して他のブロックは出さない。
-      //
-      // 接続できない以上、ピンもキーボードもマウスも動かない。並べておくと
-      // 「置いたのに動かない」を試させることになる。接続モーダルは Xcratch の
-      // 持ち物で「デバイスが見つかりませんでした」としか言えないので、
-      // ここで止めるのが一番早く伝わる。
-      //
-      // 副作用は承知のうえで、こうすると決めてある (2026-08-08)。
-      //
-      // 保存済みのプロジェクトを非対応ブラウザで開くと、その中の UIAPduino の
-      // ブロックは定義が無い状態になり、画面ではおかしな見た目になる。
-      // それでよい。動かないブラウザで開けば動かないのは当たり前で、
-      // 中途半端に並べて「置いたのに動かない」を試させる方が不親切だから。
-      //
-      // 読み込んでもディスク上の .sb3 は変わらない。失われるとしたら、
-      // その状態で利用者が上書き保存したときだけ。
-      //
-      // だからここを「他のブロックも並べたうえで先頭に説明を足す」形へ戻さないこと。
-      // 戻すのは、上書き保存で作品が失われる事例が実際に出たときだけでよい。
+      // Mark UIAPduino blocks in the palette so users can see which ones the
+      // standalone compiler understands. Parameter and project constraints
+      // are still checked when the build dialog opens or compiles.
+      var standaloneCompilable = new Set(['pinMode', 'digitalWrite', 'neoBegin', 'neoBrightness', 'neoSetColor', 'neoFill', 'neoShow', 'neoClear', 'neoRainbow', 'neoShift']);
+      var operationBlocks = new Set(['openStandaloneBuild', 'openFirmwareRestore', 'flashSketch', 'flashStatus']);
+      var _iterator = _createForOfIteratorHelper(info.blocks),
+        _step;
+      try {
+        for (_iterator.s(); !(_step = _iterator.n()).done;) {
+          var block = _step.value;
+          if (!block || _typeof$1(block) !== 'object' || !block.opcode || operationBlocks.has(block.opcode)) continue;
+          block.text = "".concat(standaloneCompilable.has(block.opcode) ? '✓' : '×', " ").concat(block.text);
+        }
+
+        // WebHID が無いブラウザなら、説明だけを出して他のブロックは出さない。
+        //
+        // 接続できない以上、ピンもキーボードもマウスも動かない。並べておくと
+        // 「置いたのに動かない」を試させることになる。接続モーダルは Xcratch の
+        // 持ち物で「デバイスが見つかりませんでした」としか言えないので、
+        // ここで止めるのが一番早く伝わる。
+        //
+        // 副作用は承知のうえで、こうすると決めてある (2026-08-08)。
+        //
+        // 保存済みのプロジェクトを非対応ブラウザで開くと、その中の UIAPduino の
+        // ブロックは定義が無い状態になり、画面ではおかしな見た目になる。
+        // それでよい。動かないブラウザで開けば動かないのは当たり前で、
+        // 中途半端に並べて「置いたのに動かない」を試させる方が不親切だから。
+        //
+        // 読み込んでもディスク上の .sb3 は変わらない。失われるとしたら、
+        // その状態で利用者が上書き保存したときだけ。
+        //
+        // だからここを「他のブロックも並べたうえで先頭に説明を足す」形へ戻さないこと。
+        // 戻すのは、上書き保存で作品が失われる事例が実際に出たときだけでよい。
+      } catch (err) {
+        _iterator.e(err);
+      } finally {
+        _iterator.f();
+      }
       if (typeof navigator === 'undefined' || !navigator.hid) {
         info.blocks = ['browserNotSupported', 'browserNotSupportedWhy', 'browserNotSupportedHow'].map(function (key) {
           return {
@@ -9214,11 +9229,11 @@ var Scratch3Uiapduino = /*#__PURE__*/function () {
       var bytes = [];
       var dropped = [];
       // 文字単位で回す。サロゲートペア (絵文字など) を半分に割らないため。
-      var _iterator = _createForOfIteratorHelper(text),
-        _step;
+      var _iterator2 = _createForOfIteratorHelper(text),
+        _step2;
       try {
-        for (_iterator.s(); !(_step = _iterator.n()).done;) {
-          var ch = _step.value;
+        for (_iterator2.s(); !(_step2 = _iterator2.n()).done;) {
+          var ch = _step2.value;
           var code = ch.codePointAt(0);
           if (code >= 0x20 && code <= 0x7E) {
             bytes.push(code);
@@ -9227,9 +9242,9 @@ var Scratch3Uiapduino = /*#__PURE__*/function () {
           }
         }
       } catch (err) {
-        _iterator.e(err);
+        _iterator2.e(err);
       } finally {
-        _iterator.f();
+        _iterator2.f();
       }
       if (dropped.length > 0) {
         console.warn("[uiapduino] ".concat(where, ": dropped characters that the keyboard cannot send: ") + "".concat(dropped.join(''), " (UIAPduino sends HID key codes, so it cannot type ") + 'Japanese or any other text that needs an IME)');
@@ -9623,11 +9638,11 @@ var Scratch3Uiapduino = /*#__PURE__*/function () {
     key: "getListItems",
     value: function getListItems() {
       var names = new Set();
-      var _iterator2 = _createForOfIteratorHelper(this.runtime.targets),
-        _step2;
+      var _iterator3 = _createForOfIteratorHelper(this.runtime.targets),
+        _step3;
       try {
-        for (_iterator2.s(); !(_step2 = _iterator2.n()).done;) {
-          var target = _step2.value;
+        for (_iterator3.s(); !(_step3 = _iterator3.n()).done;) {
+          var target = _step3.value;
           if (!target.isOriginal) continue;
           for (var _i = 0, _Object$keys = Object.keys(target.variables || {}); _i < _Object$keys.length; _i++) {
             var id = _Object$keys[_i];
@@ -9636,9 +9651,9 @@ var Scratch3Uiapduino = /*#__PURE__*/function () {
           }
         }
       } catch (err) {
-        _iterator2.e(err);
+        _iterator3.e(err);
       } finally {
-        _iterator2.f();
+        _iterator3.f();
       }
       if (names.size === 0) {
         // 値を空にしないこと。空だとブロックのフィールドが出ない
@@ -9929,18 +9944,18 @@ var Scratch3Uiapduino = /*#__PURE__*/function () {
     value: function _indexOfTerminator(kind) {
       var chars = TERMINATOR_CHARS[kind] || TERMINATOR_CHARS.NEWLINE;
       var found = -1;
-      var _iterator3 = _createForOfIteratorHelper(chars),
-        _step3;
+      var _iterator4 = _createForOfIteratorHelper(chars),
+        _step4;
       try {
-        for (_iterator3.s(); !(_step3 = _iterator3.n()).done;) {
-          var ch = _step3.value;
+        for (_iterator4.s(); !(_step4 = _iterator4.n()).done;) {
+          var ch = _step4.value;
           var at = this._serialRx.indexOf(ch);
           if (at >= 0 && (found < 0 || at < found)) found = at;
         }
       } catch (err) {
-        _iterator3.e(err);
+        _iterator4.e(err);
       } finally {
-        _iterator3.f();
+        _iterator4.f();
       }
       return found;
     }

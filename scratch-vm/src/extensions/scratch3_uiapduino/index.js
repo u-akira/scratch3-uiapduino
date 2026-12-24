@@ -680,9 +680,9 @@ const message = {
         en: 'already flashing'
     },
     standaloneBuild: {
-        ja: '単独動作用に書き込む',
-        'ja-Hira': 'たんどくどうさよう BIN をつくる',
-        en: 'Write standalone firmware'
+        ja: '単独動作用に書き込む（✓ 対応 / × 未対応）',
+        'ja-Hira': 'たんどくどうさよう BIN をつくる（✓ たいおう / × みたいおう）',
+        en: 'Write standalone firmware (✓ supported / × unsupported)'
     },
     standaloneRestore: {
         ja: 'Scratchから使う',
@@ -1484,6 +1484,17 @@ class Scratch3Uiapduino {
             showStatusButton: true,
             blocks: [
                 {
+                    opcode: 'openStandaloneBuild',
+                    blockType: BlockType.COMMAND,
+                    text: this._getText('standaloneBuild'),
+                },
+                {
+                    opcode: 'openFirmwareRestore',
+                    blockType: BlockType.COMMAND,
+                    text: this._getText('standaloneRestore')
+                },
+                '---',
+                {
                     opcode: 'connect',
                     // opcode は既存プロジェクト互換のため 'connect' のまま。
                     // 実装メソッドは Peripheral Extension API の connect(peripheralId) と
@@ -2242,20 +2253,6 @@ class Scratch3Uiapduino {
                     text: this._getText('clearQueue'),
                     blockType: BlockType.COMMAND
                 },
-                // 書き込みは保守のための操作で、作品を作るのに使うものではない。
-                // だから末尾に置く。同じ 2 つを、スケッチが噛み合わないときの
-                // 説明の中にも出す (getInfo() の下の方)。
-                '---',
-                {
-                    opcode: 'openStandaloneBuild',
-                    blockType: BlockType.COMMAND,
-                    text: this._getText('standaloneBuild'),
-                },
-                {
-                    opcode: 'openFirmwareRestore',
-                    blockType: BlockType.COMMAND,
-                    text: this._getText('standaloneRestore')
-                },
                 ...this._flashBlocks()
             ],
             menus: {
@@ -2353,6 +2350,20 @@ class Scratch3Uiapduino {
                 }
             }
         };
+
+        // Mark UIAPduino blocks in the palette so users can see which ones the
+        // standalone compiler understands. Parameter and project constraints
+        // are still checked when the build dialog opens or compiles.
+        const standaloneCompilable = new Set([
+            'pinMode', 'digitalWrite',
+            'neoBegin', 'neoBrightness', 'neoSetColor', 'neoFill',
+            'neoShow', 'neoClear', 'neoRainbow', 'neoShift'
+        ]);
+        const operationBlocks = new Set(['openStandaloneBuild', 'openFirmwareRestore', 'flashSketch', 'flashStatus']);
+        for (const block of info.blocks) {
+            if (!block || typeof block !== 'object' || !block.opcode || operationBlocks.has(block.opcode)) continue;
+            block.text = `${standaloneCompilable.has(block.opcode) ? '✓' : '×'} ${block.text}`;
+        }
 
         // WebHID が無いブラウザなら、説明だけを出して他のブロックは出さない。
         //

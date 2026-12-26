@@ -41,7 +41,7 @@ UIAPduino Pro Micro CH32V003 V1.4向け単独動作コンパイラに、Phase 1�
 - neoBeginで論理バッファを消去し、開始時に黒フレームを送信する。明るさ、自動表示、1始まりLED番号、虹色、正負のシフト動作を維持し、各変更処理をバッチ対応の自動表示経路へ統一した。
 - 統合Wasm ELF/BIN：RV32EC/ILP32E、entry `0x00000000`、ELF flags `0x9`（RVC/RVE）、`.text` 2,408 bytes、`.data` 0、`.bss` 404 bytes、BIN 2,408 bytes。512-byteスタック予約を加えたRAMは916 bytes。`__mulsi3`を含む未解決コンパイラ補助関数なし。
 - NeoPixelを使わないWasm：`.text` 348 bytes、`.data` 0、`.bss` 0、BIN 348 bytes。リンク時GCでドライバとバッファが除去されることを確認。
-- Phase 2の当初Node.jsテスト65/65に対し、P2.1レビュー回帰テスト3件を追加。最新Node.jsテスト68/68（スキップなし）。Xcratchの`npm run build:module`と`npm run verify:module`が成功。
+- Phase 2の当初Node.jsテスト65/65に対し、P2.1レビュー修正で6件を追加。最新Node.jsテスト71/71（スキップなし）。Xcratchの`npm run build:module`と`npm run verify:module`が成功。
 - SPI送信ループは変更していない。Phase 2の実機書き込み・実機検証は行っていない。
 
 ## P2.1レビュー修正

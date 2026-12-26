@@ -118,6 +118,8 @@ The existing static logical RGB buffer and scaled transmit buffer remain the onl
 
 ### P2.1 review fixes
 
+範囲外の固定INDEXを`neoSetColor`のno-opへ下げる前に、COLORのExpression IRを完全検証する。IR v1の`neoSetColor`、`neoSetRange`、`neoFill`もRGB配列が3要素の整数0..255であることをC生成前に検証する。数値入力と色リテラルはパーサーを分離し、従来の固定HEX色textを維持する。
+
 Numeric input parsing now uses the same full decimal-token check for numeric shadows, numeric text blocks, and inline text. Empty text, nonnumeric strings, non-finite values, and values outside signed 32-bit range are rejected before rounding, clamping, or modulo normalization. Fractional literal inputs may be rounded where the block defines that behavior; fractional arithmetic expressions remain invalid under the Phase 1 integer model. `neoSetColor` validates its color before converting an out-of-range literal index to a no-op.
 
 `neo_prepare_scaled()` performs channel permutation and brightness scaling before IRQ masking. Host C tests inspect the prepared buffer for all six color orders at 100%, 50%, and 0%, check that logical RGB remains unchanged, and verify order persistence through `neoBegin`. The IRQ-masked SPI emission section is unchanged. The same integrated Wasm fixture remains 2,408 bytes with 404 bytes of static RAM and 512 bytes reserved for stack; the no-NeoPixel fixture remains 348 bytes with zero BSS.

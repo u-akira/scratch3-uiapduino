@@ -1,7 +1,7 @@
 const extensionPrefix = 'uiapduino_';
 const MAX_REPEAT_COUNT = 1000000;
 const MAX_WAIT_MILLISECONDS = 0xFFFFFFFF;
-import {binaryExpression, booleanExpression, colorExpression, numberExpression, unaryExpression, variableExpression} from './expression.mjs';
+import {binaryExpression, booleanExpression, colorExpression, numberExpression, unaryExpression, validateExpression, variableExpression} from './expression.mjs';
 import {standaloneExtensionOpcodes} from './block-support.mjs';
 
 function readInput(blocks, inputName, input) {
@@ -56,6 +56,14 @@ function literal(block) {
         const fields = Object.values(block.fields || {}).map(field => Array.isArray(field) ? field[0] : field?.value);
         if (fields.length === 1) return numericLiteral(fields[0]);
     }
+    return undefined;
+}
+
+function colorLiteral(block) {
+    if (Array.isArray(block) && block[0] === 10) return String(block[1] ?? '');
+    if (!block || Array.isArray(block)) return undefined;
+    if (block.opcode === 'colour_picker') return String(fieldValue(block, 'COLOUR') ?? fieldValue(block, 'COLOR') ?? '');
+    if (block.opcode === 'text') return String(fieldValue(block, 'TEXT') ?? '');
     return undefined;
 }
 
@@ -371,11 +379,15 @@ function parseStatement(block, input, target, errors, variableMap = new Map(), b
         if (opcode === 'neoSetColor') {
             const parsedIndex = numeric('INDEX');
             const index = typeof parsedIndex === 'number' ? Math.round(parsedIndex) : parsedIndex;
-            const rawColor = input('COLOR'); const color = literal(rawColor);
+            const rawColor = input('COLOR'); const color = colorLiteral(rawColor);
             const match = typeof color === 'string' && /^#?([0-9a-f]{6})$/i.exec(color.trim());
             const colorValue = match ? undefined : expression(blocks, rawColor, variableMap);
             if (!(typeof index === 'number' || index?.valueType === 'number')) return fail('NeoPixel index requires a numeric expression.');
             if (!match && colorValue?.valueType !== 'color') return fail('NeoPixel color must be a literal color or neoGetColor reporter.');
+            if (!match) {
+                const validation = validateExpression(colorValue, variableMap);
+                if (!validation.valid) return fail(`NeoPixel color reporter expression is invalid at ${validation.path}: ${validation.message}`);
+            }
             if (typeof index === 'number' && (!Number.isInteger(index) || index < 1 || index > 64)) return {type: 'neoSetColor', index: -1, rgb: [0, 0, 0], sourceBlockId: block.id};
             if (!match) return {type: 'neoSetColor', index: typeof index === 'number' ? index - 1 : index, color: colorValue, sourceBlockId: block.id};
             const hex = match[1];
@@ -404,7 +416,7 @@ function parseStatement(block, input, target, errors, variableMap = new Map(), b
         }
         if (opcode === 'neoSetRange') {
             const index = numeric('INDEX'); const count = numeric('COUNT');
-            const rawColor = input('COLOR'); const color = literal(rawColor);
+            const rawColor = input('COLOR'); const color = colorLiteral(rawColor);
             const match = typeof color === 'string' && /^#?([0-9a-f]{6})$/i.exec(color.trim());
             const colorValue = match ? undefined : expression(blocks, rawColor, variableMap);
             if (!(typeof index === 'number' || index?.valueType === 'number') || !(typeof count === 'number' || count?.valueType === 'number')) return fail('NeoPixel INDEX and COUNT require numeric expressions.');
@@ -419,7 +431,7 @@ function parseStatement(block, input, target, errors, variableMap = new Map(), b
             return {type: 'neoDim', percent: typeof percent === 'number' ? Math.min(100, Math.max(0, Math.round(percent))) : percent, sourceBlockId: block.id};
         }
         if (opcode === 'neoFill') {
-            const rawColor = input('COLOR'); const color = literal(rawColor);
+            const rawColor = input('COLOR'); const color = colorLiteral(rawColor);
             const match = typeof color === 'string' && /^#?([0-9a-f]{6})$/i.exec(color.trim());
             const colorValue = match ? undefined : expression(blocks, rawColor, variableMap);
             if (!match && colorValue?.valueType !== 'color') return fail('NeoPixel fill color must be a literal color or neoGetColor reporter.');

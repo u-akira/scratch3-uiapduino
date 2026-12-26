@@ -457,6 +457,71 @@ test('out-of-range static NeoPixel pixel indexes safely become no-ops', () => {
     assert.doesNotMatch(generateC(ir), /neo_set_pixel\(4294967295u/);
 });
 
+test('out-of-range neoSetColor validates every nested neoGetColor index expression before no-op lowering', () => {
+    const makeProject = (indexInput, extraBlocks = {}) => ({name: 'Sprite1', blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'set', {}, {}, true),
+        set: block('set', 'uiapduino_neoSetColor', null, {INDEX: [4, '0'], COLOR: [1, 'get']}),
+        get: block('get', 'uiapduino_neoGetColor', null, {INDEX: indexInput}),
+        ...extraBlocks
+    }});
+    const valid = scratchToIR([makeProject([4, '1'])]);
+    assert.deepEqual(valid.errors, []);
+    assert.equal(valid.ir.scripts[0].body[0].index, -1);
+
+    const fractional = scratchToIR([makeProject([4, '1.5'])]);
+    assert.ok(fractional.errors.some(error => error.blockId === 'set' && error.reason.includes('NeoPixel color reporter expression is invalid')));
+
+    const unsupported = scratchToIR([makeProject([1, 'random'], {
+        random: block('random', 'operator_random', null, {FROM: [4, '1'], TO: [4, '3']})
+    })]);
+    assert.ok(unsupported.errors.some(error => error.blockId === 'set'));
+
+    const malformedNested = scratchToIR([makeProject([1, 'sum'], {
+        sum: block('sum', 'operator_add', null, {NUM1: [4, '1.5'], NUM2: [4, '1']})
+    })]);
+    assert.ok(malformedNested.errors.some(error => error.blockId === 'set' && error.reason.includes('invalid Phase 1 signed 32-bit numeric literal')));
+});
+
+test('IR v1 validates literal RGB arrays before generating neoSetColor, neoSetRange, or neoFill C', () => {
+    const valid = {version: 1, scripts: [{event: 'greenFlag', body: [
+        {type: 'neoSetColor', index: 0, rgb: [1, 2, 3], sourceBlockId: 'pixel'},
+        {type: 'neoSetRange', index: 0, count: 2, rgb: [4, 5, 6], sourceBlockId: 'range'},
+        {type: 'neoFill', rgb: [7, 8, 9], sourceBlockId: 'fill'}
+    ]}]};
+    const code = generateC(valid);
+    assert.match(code, /neo_set_rgb\(1, 1, 2, 3\)/);
+    assert.match(code, /neo_set_range\(0, 2, 4u, 5u, 6u\)/);
+    assert.match(code, /neo_fill\(7u, 8u, 9u\)/);
+
+    const invalidValues = [
+        [1, 2], [1, 2, 3, 4], [1, 2.5, 3], [-1, 2, 3], [1, 256, 3],
+        ['1', 2, 3], [1, '2u; uiap_fault()', 3], [1, NaN, 3], [1, Infinity, 3], [1, null, 3]
+    ];
+    for (const type of ['neoSetColor', 'neoSetRange', 'neoFill']) {
+        for (const rgb of invalidValues) {
+            const node = type === 'neoSetColor' ? {type, index: -1, rgb, sourceBlockId: 'bad'} :
+                (type === 'neoSetRange' ? {type, index: 0, count: 1, rgb, sourceBlockId: 'bad'} : {type, rgb, sourceBlockId: 'bad'});
+            assert.throws(() => generateC({version: 1, scripts: [{event: 'greenFlag', body: [node]}]}), /Invalid RGB literal/);
+        }
+        const missing = type === 'neoSetColor' ? {type, index: -1, sourceBlockId: 'missing'} :
+            (type === 'neoSetRange' ? {type, index: 0, count: 1, sourceBlockId: 'missing'} : {type, sourceBlockId: 'missing'});
+        assert.throws(() => generateC({version: 1, scripts: [{event: 'greenFlag', body: [missing]}]}), /Invalid RGB literal/);
+    }
+});
+
+test('fixed HEX text blocks remain valid NeoPixel color literals', () => {
+    const target = {name: 'Sprite1', blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'pixel', {}, {}, true),
+        pixel: block('pixel', 'uiapduino_neoSetColor', 'fill', {INDEX: [4, '1'], COLOR: [1, 'hex-text']}),
+        'hex-text': block('hex-text', 'text', null, {}, {TEXT: ['#123456', null]}),
+        fill: block('fill', 'uiapduino_neoFill', null, {COLOR: [10, '#abcdef']})
+    }};
+    const {ir, errors} = scratchToIR([target]);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(ir.scripts[0].body[0].rgb, [0x12, 0x34, 0x56]);
+    assert.deepEqual(ir.scripts[0].body[1].rgb, [0xab, 0xcd, 0xef]);
+});
+
 test('lowers variable driven GPIO and NeoPixel scalar arguments with index safety', () => {
     const variables = Object.fromEntries(['level','brightness','led','offset','step'].map(id => [id, {id, name: id, type: '', value: 1}]));
     const target = {name: 'Sprite1', variables, blocks: {

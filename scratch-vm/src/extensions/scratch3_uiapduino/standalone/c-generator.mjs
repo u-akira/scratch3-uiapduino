@@ -1,6 +1,19 @@
-const indent = level => '    '.repeat(level);
 import {generateNeoPixelDriverC} from './neopixel-driver.mjs';
 import {checkedArithmeticC, expressionIrVersion, lowerExpressionToC, validateProgramIR} from './expression.mjs';
+
+const indent = level => '    '.repeat(level);
+
+function validateRgbLiteral(rgb, node) {
+    const location = node.sourceBlockId || '(unknown block)';
+    if (!Array.isArray(rgb) || rgb.length !== 3) throw new Error(`Invalid RGB literal at ${location}: expected exactly three channels.`);
+    for (let channel = 0; channel < 3; channel++) {
+        const value = rgb[channel];
+        if (!Number.isInteger(value) || value < 0 || value > 255) {
+            throw new Error(`Invalid RGB literal at ${location}: channel ${channel} must be an integer from 0 to 255.`);
+        }
+    }
+    return rgb;
+}
 
 export function generateC(ir) {
     if (!ir || ![1, expressionIrVersion].includes(ir.version) || !Array.isArray(ir.scripts) || ir.scripts.length !== 1) {
@@ -123,6 +136,9 @@ export function generateC(ir) {
     ];
     const emit = (nodes, level) => {
         for (const node of nodes || []) {
+            if (node.type === 'neoSetColor' || node.type === 'neoSetRange' || node.type === 'neoFill') {
+                if (ir.version === 1 || node.rgb !== undefined) validateRgbLiteral(node.rgb, node);
+            }
             if ((node.type === 'setVariable' || node.type === 'changeVariable') && ir.version === expressionIrVersion) {
                 const variable = variableInfo.get(node.variableId);
                 if (!variable) throw new Error(`Unknown variable ID ${node.variableId}.`);

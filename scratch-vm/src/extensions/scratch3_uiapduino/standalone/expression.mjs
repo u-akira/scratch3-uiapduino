@@ -2,7 +2,8 @@
 // The current backend lowers `number` to checked signed 32-bit operations.
 export const expressionValueTypes = Object.freeze({
     NUMBER: 'number',
-    BOOLEAN: 'boolean'
+    BOOLEAN: 'boolean',
+    COLOR: 'color'
 });
 export const expressionIrVersion = 2;
 
@@ -27,6 +28,10 @@ export function binaryExpression(operator, left, right, valueType, sourceBlockId
     return {type: 'binary', operator, left, right, valueType, sourceBlockId};
 }
 
+export function colorExpression(index, sourceBlockId) {
+    return {type: 'neoGetColor', valueType: 'color', index, sourceBlockId};
+}
+
 export function unaryExpression(operator, operand, valueType, sourceBlockId) {
     return {type: 'unary', operator, operand, valueType, sourceBlockId};
 }
@@ -49,6 +54,13 @@ export function validateExpression(expression, variables = new Map(), path = 'ex
         if (!variable) return fail(`unknown variable ID ${String(expression.variableId)}`);
         if (variable.valueType !== expression.valueType) return fail('variable valueType mismatch');
         return {valid: true, valueType: expression.valueType};
+    }
+    if (expression.type === 'neoGetColor') {
+        if (expression.valueType !== 'color') return fail('neoGetColor must have color valueType');
+        const index = validateExpression(expression.index, variables, `${path}.index`);
+        if (!index.valid) return index;
+        if (index.valueType !== 'number') return fail('neoGetColor index must be numeric');
+        return {valid: true, valueType: 'color'};
     }
     if (expression.type === 'unary') {
         const child = validateExpression(expression.operand, variables, `${path}.operand`);
@@ -116,7 +128,7 @@ export function validateProgramIR(ir) {
         setVariable: ['variableId', 'value'], changeVariable: ['variableId', 'value'],
         pinMode: ['pin', 'mode'], digitalWrite: ['pin', 'value'],
         neoBegin: ['count', 'brightness'], neoBrightness: ['brightness'],
-        neoSetColor: ['index', 'rgb'], neoFill: ['rgb'], neoShow: [], neoClear: [],
+        neoSetColor: ['index', 'rgb', 'color'], neoSetRgb: ['index', 'rgb'], neoSetRange: ['index', 'count', 'rgb', 'color'], neoDim: ['percent'], neoSetHsv: ['index', 'hsv'], neoSeen: ['order'], neoBatch: ['body'], neoFill: ['rgb', 'color'], neoShow: [], neoClear: [],
         neoRainbow: ['offset'], neoShift: ['step'], wait: ['seconds'],
         repeat: ['count', 'body'], if: ['condition', 'body', 'elseBody'],
         repeatUntil: ['condition', 'body'], waitUntil: ['condition'], forever: ['body']
@@ -155,11 +167,35 @@ export function validateProgramIR(ir) {
                 checked = numeric(node.brightness, `${nodePath}.brightness`, {min: 0, max: 100}); if (!checked.valid) return checked;
                 break;
             case 'neoSetColor':
+                if ((node.rgb === undefined) === (node.color === undefined)) return fail(nodePath, 'expected exactly one of rgb or color');
                 checked = numeric(node.index, `${nodePath}.index`, {min: -1, max: 63}); if (!checked.valid) return checked;
-                checked = rgb(node.rgb, `${nodePath}.rgb`); if (!checked.valid) return checked;
+                checked = node.color !== undefined ? expression(node.color, 'color', `${nodePath}.color`) : rgb(node.rgb, `${nodePath}.rgb`); if (!checked.valid) return checked;
+                break;
+            case 'neoSetRgb':
+                checked = numeric(node.index, `${nodePath}.index`); if (!checked.valid) return checked;
+                if (!Array.isArray(node.rgb) || node.rgb.length !== 3) return fail(`${nodePath}.rgb`, 'expected three numeric RGB components');
+                for (let channel = 0; channel < 3; channel++) { checked = numeric(node.rgb[channel], `${nodePath}.rgb[${channel}]`, {min: 0, max: 255}); if (!checked.valid) return checked; }
+                break;
+            case 'neoSetRange':
+                if ((node.rgb === undefined) === (node.color === undefined)) return fail(nodePath, 'expected exactly one of rgb or color');
+                checked = numeric(node.index, `${nodePath}.index`); if (!checked.valid) return checked;
+                checked = numeric(node.count, `${nodePath}.count`, {min: 0}); if (!checked.valid) return checked;
+                checked = node.color !== undefined ? expression(node.color, 'color', `${nodePath}.color`) : rgb(node.rgb, `${nodePath}.rgb`); if (!checked.valid) return checked;
+                break;
+            case 'neoDim':
+                checked = numeric(node.percent, `${nodePath}.percent`, {min: 0, max: 100}); if (!checked.valid) return checked;
+                break;
+            case 'neoSeen':
+                checked = numeric(node.order, `${nodePath}.order`, {expressionAllowed: false, min: 0, max: 5}); if (!checked.valid) return checked;
+                break;
+            case 'neoSetHsv':
+                checked = numeric(node.index, `${nodePath}.index`); if (!checked.valid) return checked;
+                if (!Array.isArray(node.hsv) || node.hsv.length !== 3) return fail(`${nodePath}.hsv`, 'expected three numeric HSV components');
+                for (let component = 0; component < 3; component++) { checked = numeric(node.hsv[component], `${nodePath}.hsv[${component}]`, {min: 0, max: component === 0 ? 99 : 100}); if (!checked.valid) return checked; }
                 break;
             case 'neoFill':
-                checked = rgb(node.rgb, `${nodePath}.rgb`); if (!checked.valid) return checked;
+                if ((node.rgb === undefined) === (node.color === undefined)) return fail(nodePath, 'expected exactly one of rgb or color');
+                checked = node.color !== undefined ? expression(node.color, 'color', `${nodePath}.color`) : rgb(node.rgb, `${nodePath}.rgb`); if (!checked.valid) return checked;
                 break;
             case 'neoRainbow':
                 checked = numeric(node.offset, `${nodePath}.offset`, {min: 0, max: 1535}); if (!checked.valid) return checked;
@@ -196,6 +232,10 @@ export function validateProgramIR(ir) {
             case 'waitUntil':
                 checked = expression(node.condition, 'boolean', `${nodePath}.condition`); if (!checked.valid) return checked;
                 break;
+            case 'neoBatch':
+                checked = require('body'); if (!checked.valid) return checked;
+                if (!Array.isArray(node.body)) return fail(`${nodePath}.body`, 'expected statement list');
+                break;
             case 'forever':
                 checked = require('body'); if (!checked.valid) return checked;
                 if (!Array.isArray(node.body)) return fail(`${nodePath}.body`, 'expected statement list');
@@ -228,6 +268,7 @@ export function lowerExpressionToC(expression, variables = new Map()) {
             return String(node.value);
         }
         if (node.type === 'boolean') return node.value ? '1' : '0';
+        if (node.type === 'neoGetColor') return `neo_get_color(${emit(node.index)})`;
         if (node.type === 'variable') {
             const symbol = variables instanceof Map ? variables.get(node.variableId).cName : variables[node.variableId].cName;
             if (!/^v_[A-Za-z0-9_]+$/.test(symbol || '')) throw new Error(`Invalid C symbol for variable ID ${node.variableId}.`);

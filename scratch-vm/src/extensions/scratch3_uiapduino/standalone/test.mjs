@@ -156,7 +156,7 @@ test('rejects executable event hats other than the green flag', () => {
 
 test('shared support registry contains exactly the standalone extension statement opcodes', () => {
     assert.deepEqual([...standaloneExtensionOpcodes].sort(), [
-        'digitalWrite', 'neoBegin', 'neoBrightness', 'neoClear', 'neoFill', 'neoRainbow', 'neoSetColor', 'neoShift', 'neoShow', 'pinMode'
+        'digitalWrite', 'neoBatch', 'neoBegin', 'neoBrightness', 'neoClear', 'neoDim', 'neoFill', 'neoGetColor', 'neoRainbow', 'neoSeen', 'neoSetColor', 'neoSetHsv', 'neoSetRange', 'neoSetRgb', 'neoShift', 'neoShow', 'pinMode'
     ]);
 });
 
@@ -440,8 +440,8 @@ test('converts NeoPixel brightness and one-based individual color blocks', () =>
     assert.deepEqual(ir.scripts[0].body.map(node => node.type), ['neoBegin', 'neoBrightness', 'neoSetColor']);
     assert.deepEqual(ir.scripts[0].body[2], {type: 'neoSetColor', index: 4, rgb: [0x12, 0x34, 0x56], sourceBlockId: 'pixel'});
     const code = generateC(ir);
-    assert.match(code, /neo_set_brightness\(10u\); neo_show\(\);/);
-    assert.match(code, /neo_set_pixel\(4u, 18u, 52u, 86u\); neo_show\(\);/);
+    assert.match(code, /neo_set_brightness\(10u\); neo_auto_show\(\);/);
+    assert.match(code, /neo_set_rgb\(5, 18, 52, 86\);/);
 });
 
 test('out-of-range static NeoPixel pixel indexes safely become no-ops', () => {
@@ -477,7 +477,7 @@ test('lowers variable driven GPIO and NeoPixel scalar arguments with index safet
     assert.deepEqual(errors, []);
     const code = generateC(ir);
     assert.match(code, /uiap_d2_write\(\(u32\)\(v_6c_65_76_65_6c != 0\)\)/);
-    assert.match(code, /if\(led>=1 && \(u32\)led<=neo_count\)/);
+    assert.match(code, /neo_set_rgb\(v_[A-Za-z0-9_]+, 1, 2, 3\)/);
     assert.match(code, /if\(b<0\)b=0; if\(b>100\)b=100/);
     assert.match(code, /neo_shift\(v_73_74_65_70\)/);
 });
@@ -514,6 +514,155 @@ test('digitalWrite treats every signed integer value consistently for literals, 
     const {ir, errors} = scratchToIR([expressionTarget]);
     assert.deepEqual(errors, []);
     assert.match(generateC(ir), new RegExp(`uiap_d2_write\\(\\(u32\\)\\(uiap_i32_add\\(${symbol}, 0\\) != 0\\)\\);`));
+});
+
+test('P2-5 uses abstract color reporters to copy and fill logical NeoPixel colors', () => {
+    const target = {name: 'Sprite1', blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'begin', {}, {}, true),
+        begin: block('begin', 'uiapduino_neoBegin', 'set', {COUNT: [4, '4'], BRIGHTNESS: [4, '100']}),
+        set: block('set', 'uiapduino_neoSetColor', 'range', {INDEX: [4, '2'], COLOR: [1, 'get']}),
+        get: block('get', 'uiapduino_neoGetColor', null, {INDEX: [1, 'source-index']}),
+        'source-index': block('source-index', 'math_number', null, {}, {NUM: ['1', null]}),
+        range: block('range', 'uiapduino_neoSetRange', 'fill', {INDEX: [4, '2'], COUNT: [4, '2'], COLOR: [1, 'get-range']}),
+        'get-range': block('get-range', 'uiapduino_neoGetColor', null, {INDEX: [4, '1']}),
+        fill: block('fill', 'uiapduino_neoFill', null, {COLOR: [1, 'get-fill']}),
+        'get-fill': block('get-fill', 'uiapduino_neoGetColor', null, {INDEX: [4, '999']})
+    }};
+    const {ir, errors} = scratchToIR([target]);
+    assert.deepEqual(errors, []);
+    assert.equal(ir.scripts[0].body[1].color.valueType, 'color');
+    assert.equal(ir.scripts[0].body[1].color.type, 'neoGetColor');
+    const code = generateC(ir);
+    assert.match(code, /neo_set_color\(2, neo_get_color\(1\)\)/);
+    assert.match(code, /neo_set_range_color\(2, 2, neo_get_color\(1\)\)/);
+    assert.match(code, /neo_fill_color\(neo_get_color\(999\)\)/);
+    assert.match(code, /if\(led<1 \|\| \(u32\)led>neo_count\) return 0u/);
+    assert.match(code, /neo_get_color\(int led\)/);
+});
+
+test('P2-5 rejects color values in numeric expression positions', () => {
+    const target = {name: 'Sprite1', blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'set', {}, {}, true),
+        set: block('set', 'data_setvariableto', null, {VALUE: [1, 'sum']}, {VARIABLE: ['n', 'n']}),
+        sum: block('sum', 'operator_add', null, {NUM1: [1, 'color'], NUM2: [4, '1']}),
+        color: block('color', 'uiapduino_neoGetColor', null, {INDEX: [4, '1']})
+    }, variables: {n: {id: 'n', name: 'n', type: '', value: 0}}};
+    const {errors} = scratchToIR([target]);
+    assert.ok(errors.some(error => error.blockId === 'set' && error.reason.includes('supported numeric value expression')));
+});
+
+test('P2-4 batches nested color changes, loops and explicit shows', () => {
+    const target = {name: 'Sprite1', blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'begin', {}, {}, true),
+        begin: block('begin', 'uiapduino_neoBegin', 'batch', {COUNT: [4, '4'], BRIGHTNESS: [4, '100']}),
+        batch: block('batch', 'uiapduino_neoBatch', null, {SUBSTACK: [2, 'fill']}),
+        fill: block('fill', 'uiapduino_neoFill', 'inner-batch', {COLOR: [1, 'color1']}),
+        'inner-batch': block('inner-batch', 'uiapduino_neoBatch', 'show', {SUBSTACK: [2, 'pixel']}),
+        pixel: block('pixel', 'uiapduino_neoSetColor', null, {INDEX: [4, '1'], COLOR: [1, 'color2']}),
+        show: block('show', 'uiapduino_neoShow', null),
+        color1: block('color1', 'colour_picker', null, {}, {COLOUR: ['#112233', null]}),
+        color2: block('color2', 'colour_picker', null, {}, {COLOUR: ['#445566', null]})
+    }};
+    const {ir, errors} = scratchToIR([target]);
+    assert.deepEqual(errors, []);
+    assert.equal(ir.scripts[0].body[1].type, 'neoBatch');
+    assert.deepEqual(ir.scripts[0].body[1].body.map(node => node.type), ['neoFill', 'neoBatch', 'neoShow']);
+    const code = generateC(ir);
+    assert.equal((code.match(/neo_batch_begin\(\);/g) || []).length, 2);
+    assert.equal((code.match(/neo_batch_end\(\);/g) || []).length, 2);
+    assert.match(code, /neo_fill\(17u, 34u, 51u\)/);
+    assert.match(code, /neo_auto_show\(\)/);
+    assert.match(code, /neo_show\(\)/);
+    assert.match(code, /neo_batch_end\(\);\n    return 0/);
+});
+
+test('P2-4 rejects neoBegin in a batch instead of silently resetting batch state', () => {
+    const target = {name: 'Sprite1', blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'batch', {}, {}, true),
+        batch: block('batch', 'uiapduino_neoBatch', null, {SUBSTACK: [2, 'begin']}),
+        begin: block('begin', 'uiapduino_neoBegin', null, {COUNT: [4, '1'], BRIGHTNESS: [4, '100']})
+    }};
+    const {errors} = scratchToIR([target]);
+    assert.ok(errors.some(error => error.blockId === 'batch' && error.reason.includes('neoBegin inside neoBatch')));
+});
+
+test('P2-3 accepts six fixed color orders and preserves logical RGB before transmission', () => {
+    const pairs = [['R', 'G', 0], ['B', 'G', 1], ['G', 'R', 2], ['R', 'B', 3], ['G', 'B', 4], ['B', 'R', 5]];
+    for (const [red, green, order] of pairs) {
+        const target = {name: 'Sprite1', blocks: {
+            flag: block('flag', 'event_whenflagclicked', 'seen', {}, {}, true),
+            seen: block('seen', 'uiapduino_neoSeen', 'begin', {SEEN_R: [1, 'red-menu'], SEEN_G: [1, 'green-menu']}),
+            'red-menu': block('red-menu', 'uiapduino_menu_NEO_SEEN', null, {}, {NEO_SEEN: [red, null]}),
+            'green-menu': block('green-menu', 'uiapduino_menu_NEO_SEEN', null, {}, {NEO_SEEN: [green, null]}),
+            begin: block('begin', 'uiapduino_neoBegin', 'fill', {COUNT: [4, '1'], BRIGHTNESS: [4, '100']}),
+            fill: block('fill', 'uiapduino_neoFill', null, {COLOR: [1, 'color']}),
+            color: block('color', 'colour_picker', null, {}, {COLOUR: ['#123456', null]})
+        }};
+        const {ir, errors} = scratchToIR([target]);
+        assert.deepEqual(errors, []);
+        assert.equal(ir.scripts[0].body[0].order, order);
+    }
+    const code = generateC({version: 2, variables: [], scripts: [{event: 'greenFlag', body: [
+        {type: 'neoBegin', count: 1, brightness: 100, sourceBlockId: 'begin'},
+        {type: 'neoFill', rgb: [18, 52, 86], sourceBlockId: 'fill'},
+        {type: 'neoSeen', order: 4, sourceBlockId: 'seen'}
+    ]}]});
+    assert.match(code, /neo_set_order\(4u\)/);
+    assert.match(code, /a=neo_pixels\[i\*3u\+2u\]; b=neo_pixels\[i\*3u\+1u\]; c=neo_pixels\[i\*3u\]/);
+    assert.match(code, /neo_pixels\[index\*3u\]=r&255u/);
+    assert.match(code, /static u32 neo_order;/);
+});
+
+test('P2-2 compiles integer HSV inputs with Scratch wrap and clamp semantics', () => {
+    const target = {name: 'Sprite1', variables: {h: {id: 'h', name: 'h', type: '', value: 100}}, blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'begin', {}, {}, true),
+        begin: block('begin', 'uiapduino_neoBegin', 'hsv', {COUNT: [4, '1'], BRIGHTNESS: [4, '100']}),
+        hsv: block('hsv', 'uiapduino_neoSetHsv', null, {INDEX: [4, '1'], H: [1, 'h-ref'], S: [4, '100'], V: [4, '100']}),
+        'h-ref': block('h-ref', 'data_variable', null, {}, {VARIABLE: ['h', 'h']})
+    }};
+    const {ir, errors} = scratchToIR([target]);
+    assert.deepEqual(errors, []);
+    assert.equal(ir.scripts[0].body[1].type, 'neoSetHsv');
+    assert.equal(ir.scripts[0].body[1].hsv[0].type, 'variable');
+    const code = generateC(ir);
+    assert.match(code, /neo_set_hsv\(1, v_[A-Za-z0-9_]+, 100, 100\);/);
+    assert.match(code, /hue=\(u32\)\(\(\(h%100\)\+100\)%100\)/);
+    assert.match(code, /neo_hsv_component\(vv,10000u-neo_mul_u32\(f,ss\),1000000u\)/);
+    assert.match(code, /neo_mul_u32/);
+});
+
+test('P2-1 supports dynamic RGB, range and destructive dim with safe rounding and bounds', () => {
+    const target = {name: 'Sprite1', variables: {
+        led: {id: 'led', name: 'led', type: '', value: 2},
+        red: {id: 'red', name: 'red', type: '', value: 300},
+        count: {id: 'count', name: 'count', type: '', value: 99},
+        dim: {id: 'dim', name: 'dim', type: '', value: 50}
+    }, blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'begin', {}, {}, true),
+        begin: block('begin', 'uiapduino_neoBegin', 'setrgb', {COUNT: [4, '4'], BRIGHTNESS: [4, '100']}),
+        setrgb: block('setrgb', 'uiapduino_neoSetRgb', 'range', {INDEX: [1, 'led-ref'], R: [1, 'red-ref'], G: [4, '260'], B: [4, '-2']}),
+        'led-ref': block('led-ref', 'data_variable', null, {}, {VARIABLE: ['led', 'led']}),
+        'red-ref': block('red-ref', 'data_variable', null, {}, {VARIABLE: ['red', 'red']}),
+        range: block('range', 'uiapduino_neoSetRange', 'dim', {INDEX: [4, '3'], COUNT: [1, 'count-ref'], COLOR: [1, 'color']}),
+        'count-ref': block('count-ref', 'data_variable', null, {}, {VARIABLE: ['count', 'count']}),
+        color: block('color', 'colour_picker', null, {}, {COLOUR: ['#123456', null]}),
+        dim: block('dim', 'uiapduino_neoDim', null, {PERCENT: [1, 'dim-ref']}),
+        'dim-ref': block('dim-ref', 'data_variable', null, {}, {VARIABLE: ['dim', 'dim']})
+    }};
+    const {ir, errors} = scratchToIR([target]);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(ir.scripts[0].body.map(node => node.type), ['neoBegin', 'neoSetRgb', 'neoSetRange', 'neoDim']);
+    assert.equal(ir.scripts[0].body[1].index.type, 'variable');
+    assert.equal(ir.scripts[0].body[1].rgb[0].type, 'variable');
+    assert.equal(ir.scripts[0].body[1].rgb[1], 255);
+    assert.equal(ir.scripts[0].body[1].rgb[2], 0);
+    assert.equal(ir.scripts[0].body[2].count.type, 'variable');
+    const code = generateC(ir);
+    assert.match(code, /neo_set_rgb\(v_[A-Za-z0-9_]+, v_[A-Za-z0-9_]+, 255, 0\);/);
+    assert.match(code, /neo_set_range\(3, v_[A-Za-z0-9_]+, 18u, 52u, 86u\);/);
+    assert.match(code, /neo_dim\(v_[A-Za-z0-9_]+\);/);
+    assert.match(code, /remaining=neo_count-start; n=\(u32\)count; if\(n>remaining\) n=remaining/);
+    assert.match(code, /neo_pixels\[i\]=neo_div_u32\(neo_mul_u32\(\(u32\)neo_pixels\[i\],100u-p\)\+50u,100u\)/);
 });
 
 test('NeoPixel scales a separate copy before sending without changing original RGB', () => {

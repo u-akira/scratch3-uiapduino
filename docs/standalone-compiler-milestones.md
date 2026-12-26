@@ -1,6 +1,6 @@
 # UIAPduino standalone compiler milestones
 
-Status as of 2026-12-16. This file is a review snapshot for external technical review.
+Status as of 2026-12-26. This file records implementation and verification status; hardware claims are limited to user-confirmed cases below.
 
 | Milestone | Status | Evidence / limits |
 |---|---|---|
@@ -11,7 +11,8 @@ Status as of 2026-12-16. This file is a review snapshot for external technical r
 | M4: WebHID flash and recovery | Complete for existing workflow | Flash/write verification and restore of stock firmware were confirmed on hardware. No automatic flash on page load. |
 | M5: UIAPduino V1.4 seamless switch | Hardware verified | User confirmed that a 380-byte candidate using PD4 successfully entered B803 after reset. V1.3 PD3 images did not. Exact bootloader binary/build remains unidentified. |
 | M6: Scratch wait timing | Corrected; user verified | Prior 1 s wait measured about 3 s. Reset clock is 24 MHz HSI divided by 3 to HCLK=8 MHz; SysTick HCLK/8 is 1 MHz. Compare changed 3000→1000. User reports interval is now about 1 s. |
-| M7: NeoPixel generation and runtime | Not started / unverified | No NeoPixel hardware available; driver and waveform behavior remain to be validated. |
+| M7: NeoPixel generation and runtime | Implemented and locally verified; Phase 2 hardware check pending | Phase 1 NeoPixel behavior was user-tested. Phase 2 adds RGB, range, dim, HSV, color order, batch, and color reporter. Node/host-C/Wasm checks pass; Phase 2 has not been written to hardware. |
+| M8: Phase 2 NeoPixel block coverage | Complete locally; not hardware verified | Seven opcodes are registered and implemented. Node tests, host C behavior, Wasm link, and module verification pass. Details and hardware procedures are in `standalone-compiler-phase2-plan.md` and `standalone-compiler-phase2-hardware-test.md`. |
 
 ## Current verified firmware candidate
 
@@ -22,13 +23,13 @@ Status as of 2026-12-16. This file is a review snapshot for external technical r
 - Built with RV32EC / ILP32E. Disassembly confirms STK compare 1000 and PD4 D− handling.
 - User reported the roughly 1 second LED interval after flashing. This exact hash has not been reported back as flashed; the hardware timing observation is user-reported and the binary build/hash is locally verified.
 
-## Open milestones / decisions
+## Remaining milestones / decisions
 
 1. Confirm the exact 376-byte timing-corrected candidate hash was the one flashed for the 1-second observation.
-2. Inspect and document all block coverage, type/coercion semantics, and task scheduling limits before expanding beyond one script.
+2. Verify the Phase 2 NeoPixel behaviors on the board using the procedure in `standalone-compiler-phase2-hardware-test.md`.
 3. Confirm Wasm toolchain and generated assets can be redistributed under their upstream licenses, or define a compliant local/offline delivery route.
 4. Validate Xcratch public-loader behavior and extension data handoff without modifying Scratch VM/Xcratch core.
-5. Implement and test NeoPixel IR/C runtime on hardware when the LED strip is available.
+5. Confirm all Phase 2 color order, batch, startup black frame, HSV, and color-copy behavior on hardware.
 6. Define safe recovery UX for workshops, including reset-to-B803 and stock firmware restore.
 
 ## Suggested next sequence

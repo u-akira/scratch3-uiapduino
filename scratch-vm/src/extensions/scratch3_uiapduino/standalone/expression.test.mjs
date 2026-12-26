@@ -7,6 +7,7 @@ import path from 'node:path';
 import {generateC} from './c-generator.mjs';
 import {
     binaryExpression,
+    colorExpression,
     booleanExpression,
     numberExpression,
     unaryExpression,
@@ -24,6 +25,13 @@ test('expression IR carries abstract Scratch value types and source block IDs', 
     assert.equal(expr.left.valueType, 'number');
     assert.equal(JSON.stringify(expr).includes('int32_t'), false);
     assert.equal(JSON.stringify(expr).includes('"C"'), false);
+});
+
+test('color reporter expressions stay abstract and validate a numeric LED index', () => {
+    const color = colorExpression(numberExpression(1, 'index'), 'get-color');
+    assert.deepEqual(validateExpression(color), {valid: true, valueType: 'color'});
+    assert.match(lowerExpressionToC(color), /neo_get_color\(1\)/);
+    assert.equal(validateExpression({...color, index: booleanExpression(true, 'bad-index')}).valid, false);
 });
 
 test('boolean and unary expressions validate their declared types', () => {

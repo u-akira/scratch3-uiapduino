@@ -137,16 +137,44 @@ export function generateC(ir) {
                 lines.push(`${indent(level)}neo_begin(${node.count}u, ${node.brightness}u);`);
             } else if (node.type === 'neoBrightness' && (Number.isInteger(node.brightness) || node.brightness?.type)) {
                 const value = node.brightness?.type ? lowerExpressionToC(node.brightness, variableInfo) : `${node.brightness}`;
-                if (node.brightness?.type) lines.push(`${indent(level)}{ int b=${value}; if(b<0)b=0; if(b>100)b=100; neo_set_brightness((u32)b); neo_show(); }`);
-                else if (node.brightness >= 0 && node.brightness <= 100) lines.push(`${indent(level)}neo_set_brightness(${node.brightness}u); neo_show();`);
-            } else if (node.type === 'neoSetColor' && (Number.isInteger(node.index) || node.index?.type) && Array.isArray(node.rgb) && node.rgb.length === 3 && node.rgb.every(v => Number.isInteger(v) && v >= 0 && v <= 255)) {
-                if (node.index?.type) {
+                if (node.brightness?.type) lines.push(`${indent(level)}{ int b=${value}; if(b<0)b=0; if(b>100)b=100; neo_set_brightness((u32)b); neo_auto_show(); }`);
+                else if (node.brightness >= 0 && node.brightness <= 100) lines.push(`${indent(level)}neo_set_brightness(${node.brightness}u); neo_auto_show();`);
+            } else if (node.type === 'neoSetColor' && (Number.isInteger(node.index) || node.index?.type) && (Array.isArray(node.rgb) || node.color?.type)) {
+                if (node.color?.type) {
+                    const index = node.index?.type ? lowerExpressionToC(node.index, variableInfo) : String(node.index + 1);
+                    lines.push(`${indent(level)}neo_set_color(${index}, ${lowerExpressionToC(node.color, variableInfo)});`);
+                } else if (node.index?.type) {
                     const index = lowerExpressionToC(node.index, variableInfo);
-                    lines.push(`${indent(level)}{ int led=${index}; if(led>=1 && (u32)led<=neo_count) { neo_set_pixel((u32)(led-1), ${node.rgb[0]}u, ${node.rgb[1]}u, ${node.rgb[2]}u); neo_show(); } }`);
+                    lines.push(`${indent(level)}neo_set_rgb(${index}, ${node.rgb[0]}, ${node.rgb[1]}, ${node.rgb[2]});`);
                 } else if (node.index === -1) { /* Out of range follows normal firmware's no-op behavior. */ }
-                else if (node.index >= 0 && node.index < 64) lines.push(`${indent(level)}neo_set_pixel(${node.index}u, ${node.rgb[0]}u, ${node.rgb[1]}u, ${node.rgb[2]}u); neo_show();`);
-            } else if (node.type === 'neoFill' && Array.isArray(node.rgb) && node.rgb.length === 3 && node.rgb.every(v => Number.isInteger(v) && v >= 0 && v <= 255)) {
-                lines.push(`${indent(level)}neo_fill(${node.rgb[0]}u, ${node.rgb[1]}u, ${node.rgb[2]}u);`);
+                else if (node.index >= 0 && node.index < 64) lines.push(`${indent(level)}neo_set_rgb(${node.index + 1}, ${node.rgb[0]}, ${node.rgb[1]}, ${node.rgb[2]});`);
+            } else if (node.type === 'neoSetRgb' && (Number.isInteger(node.index) || node.index?.type) && Array.isArray(node.rgb) && node.rgb.length === 3) {
+                const index = node.index?.type ? lowerExpressionToC(node.index, variableInfo) : String(node.index);
+                const rgb = node.rgb.map(value => value?.type ? lowerExpressionToC(value, variableInfo) : String(value));
+                lines.push(`${indent(level)}neo_set_rgb(${index}, ${rgb.join(', ')});`);
+            } else if (node.type === 'neoBatch' && Array.isArray(node.body)) {
+                const containsBegin = nodes => nodes.some(child => child.type === 'neoBegin' || (child.body && containsBegin(child.body)) || (child.elseBody && containsBegin(child.elseBody)));
+                if (containsBegin(node.body)) throw new Error(`neoBegin inside neoBatch at ${node.sourceBlockId} is unsupported.`);
+                lines.push(indent(level) + 'neo_batch_begin();');
+                emit(node.body, level);
+                lines.push(indent(level) + 'neo_batch_end();');
+            } else if (node.type === 'neoSeen' && Number.isInteger(node.order) && node.order >= 0 && node.order <= 5) {
+                lines.push(indent(level) + 'neo_set_order(' + node.order + 'u);');
+            } else if (node.type === 'neoSetHsv' && (Number.isInteger(node.index) || node.index?.type) && Array.isArray(node.hsv) && node.hsv.length === 3) {
+                const index = node.index?.type ? lowerExpressionToC(node.index, variableInfo) : String(node.index);
+                const hsv = node.hsv.map(value => value?.type ? lowerExpressionToC(value, variableInfo) : String(value));
+                lines.push(indent(level) + 'neo_set_hsv(' + index + ', ' + hsv.join(', ') + ');');
+            } else if (node.type === 'neoSetRange' && (Number.isInteger(node.index) || node.index?.type) && (Number.isInteger(node.count) || node.count?.type) && (Array.isArray(node.rgb) || node.color?.type)) {
+                const index = node.index?.type ? lowerExpressionToC(node.index, variableInfo) : String(node.index);
+                const count = node.count?.type ? lowerExpressionToC(node.count, variableInfo) : String(node.count);
+                if (node.color?.type) lines.push(`${indent(level)}neo_set_range_color(${index}, ${count}, ${lowerExpressionToC(node.color, variableInfo)});`);
+                else lines.push(`${indent(level)}neo_set_range(${index}, ${count}, ${node.rgb[0]}u, ${node.rgb[1]}u, ${node.rgb[2]}u);`);
+            } else if (node.type === 'neoDim' && (Number.isInteger(node.percent) || node.percent?.type)) {
+                const percent = node.percent?.type ? lowerExpressionToC(node.percent, variableInfo) : String(node.percent);
+                lines.push(`${indent(level)}neo_dim(${percent});`);
+            } else if (node.type === 'neoFill' && (Array.isArray(node.rgb) || node.color?.type)) {
+                if (node.color?.type) lines.push(`${indent(level)}neo_fill_color(${lowerExpressionToC(node.color, variableInfo)});`);
+                else lines.push(`${indent(level)}neo_fill(${node.rgb[0]}u, ${node.rgb[1]}u, ${node.rgb[2]}u);`);
             } else if (node.type === 'neoShow') {
                 lines.push(`${indent(level)}neo_show();`);
             } else if (node.type === 'neoClear') {

@@ -13,6 +13,7 @@
 //   この形式にしたことで、extension-support/extension-manager.js からの取り込みが
 //   require('...').default になっている。戻すならあちらも直すこと。
 import Cast, {ArgumentType, BlockType} from './extension-compat.mjs';
+import {standaloneExtensionOpcodes} from './standalone/block-support.mjs';
 import defaultFormatMessage from 'format-message';
 
 import UiapduinoProcessor, {
@@ -2354,11 +2355,7 @@ class Scratch3Uiapduino {
         // Mark UIAPduino blocks in the palette so users can see which ones the
         // standalone compiler understands. Parameter and project constraints
         // are still checked when the build dialog opens or compiles.
-        const standaloneCompilable = new Set([
-            'pinMode', 'digitalWrite',
-            'neoBegin', 'neoBrightness', 'neoSetColor', 'neoFill',
-            'neoShow', 'neoClear', 'neoRainbow', 'neoShift'
-        ]);
+        const standaloneCompilable = standaloneExtensionOpcodes;
         const operationBlocks = new Set(['openStandaloneBuild', 'openFirmwareRestore', 'flashSketch', 'flashStatus']);
         for (const block of info.blocks) {
             if (!block || typeof block !== 'object' || !block.opcode || operationBlocks.has(block.opcode)) continue;

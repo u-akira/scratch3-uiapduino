@@ -1,9 +1,15 @@
 const indent = level => '    '.repeat(level);
 import {generateNeoPixelDriverC} from './neopixel-driver.mjs';
+import {checkedArithmeticC, expressionIrVersion, lowerExpressionToC, validateProgramIR} from './expression.mjs';
 
 export function generateC(ir) {
-    if (!ir || ir.version !== 1 || !Array.isArray(ir.scripts) || ir.scripts.length !== 1) {
+    if (!ir || ![1, expressionIrVersion].includes(ir.version) || !Array.isArray(ir.scripts) || ir.scripts.length !== 1) {
         throw new Error('単独動作のC生成は、緑の旗スクリプト1本のIRを必要とします。');
+    }
+    const variableInfo = new Map((ir.variables || []).map(variable => [variable.id, variable]));
+    if (ir.version === expressionIrVersion) {
+        const validation = validateProgramIR(ir, variableInfo);
+        if (!validation.valid) throw new Error(`Invalid IR at ${validation.path}: ${validation.message}`);
     }
     const script = ir.scripts[0];
     if (script.event !== 'greenFlag') throw new Error('未対応の開始イベントです。');
@@ -12,6 +18,11 @@ export function generateC(ir) {
         'typedef unsigned int u32;',
         'typedef unsigned char u8;',
         'typedef unsigned short u16;',
+        ...(ir.version === expressionIrVersion ? checkedArithmeticC().split('\n') : []),
+        ...[...(ir.variables || [])].map(variable => {
+            if (!Number.isInteger(variable.value) || variable.value < -2147483648 || variable.value > 2147483647 || !/^v_[A-Za-z0-9_]+$/.test(variable.cName || '')) throw new Error(`Invalid variable declaration ${variable.id}.`);
+            return `static int ${variable.cName} = ${variable.value};`;
+        }),
         '#define REG32(address) (*(volatile u32 *)(address))',
         '#define REG16(address) (*(volatile u16 *)(address))',
         '#define RCC_CFGR0 REG32(0x40021004u)',
@@ -110,47 +121,86 @@ export function generateC(ir) {
     ];
     const emit = (nodes, level) => {
         for (const node of nodes || []) {
-            if (node.type === 'pinMode') {
+            if ((node.type === 'setVariable' || node.type === 'changeVariable') && ir.version === expressionIrVersion) {
+                const variable = variableInfo.get(node.variableId);
+                if (!variable) throw new Error(`Unknown variable ID ${node.variableId}.`);
+                const value = lowerExpressionToC(node.value, variableInfo);
+                lines.push(`${indent(level)}${variable.cName} ${node.type === 'setVariable' ? '=' : '='} ${node.type === 'setVariable' ? value : `uiap_i32_add(${variable.cName}, ${value})`};`);
+                continue;
+            } else if (node.type === 'pinMode') {
                 if (node.pin !== 2 || node.mode !== 1) throw new Error('C生成ではD2の出力モード（1）だけ対応します。');
                 continue; // uiap_init configures D2 once.
             }
             if (node.type === 'neoBegin' && Number.isInteger(node.count) && node.count >= 1 && node.count <= 64 && Number.isInteger(node.brightness) && node.brightness >= 0 && node.brightness <= 100) {
                 lines.push(`${indent(level)}neo_begin(${node.count}u, ${node.brightness}u);`);
-            } else if (node.type === 'neoBrightness' && Number.isInteger(node.brightness) && node.brightness >= 0 && node.brightness <= 100) {
-                lines.push(`${indent(level)}neo_set_brightness(${node.brightness}u); neo_show();`);
-            } else if (node.type === 'neoSetColor' && Number.isInteger(node.index) && node.index >= 0 && node.index < 64 && Array.isArray(node.rgb) && node.rgb.length === 3 && node.rgb.every(v => Number.isInteger(v) && v >= 0 && v <= 255)) {
-                lines.push(`${indent(level)}neo_set_pixel(${node.index}u, ${node.rgb[0]}u, ${node.rgb[1]}u, ${node.rgb[2]}u); neo_show();`);
+            } else if (node.type === 'neoBrightness' && (Number.isInteger(node.brightness) || node.brightness?.type)) {
+                const value = node.brightness?.type ? lowerExpressionToC(node.brightness, variableInfo) : `${node.brightness}`;
+                if (node.brightness?.type) lines.push(`${indent(level)}{ int b=${value}; if(b<0)b=0; if(b>100)b=100; neo_set_brightness((u32)b); neo_show(); }`);
+                else if (node.brightness >= 0 && node.brightness <= 100) lines.push(`${indent(level)}neo_set_brightness(${node.brightness}u); neo_show();`);
+            } else if (node.type === 'neoSetColor' && (Number.isInteger(node.index) || node.index?.type) && Array.isArray(node.rgb) && node.rgb.length === 3 && node.rgb.every(v => Number.isInteger(v) && v >= 0 && v <= 255)) {
+                if (node.index?.type) {
+                    const index = lowerExpressionToC(node.index, variableInfo);
+                    lines.push(`${indent(level)}{ int led=${index}; if(led>=1 && (u32)led<=neo_count) { neo_set_pixel((u32)(led-1), ${node.rgb[0]}u, ${node.rgb[1]}u, ${node.rgb[2]}u); neo_show(); } }`);
+                } else if (node.index === -1) { /* Out of range follows normal firmware's no-op behavior. */ }
+                else if (node.index >= 0 && node.index < 64) lines.push(`${indent(level)}neo_set_pixel(${node.index}u, ${node.rgb[0]}u, ${node.rgb[1]}u, ${node.rgb[2]}u); neo_show();`);
             } else if (node.type === 'neoFill' && Array.isArray(node.rgb) && node.rgb.length === 3 && node.rgb.every(v => Number.isInteger(v) && v >= 0 && v <= 255)) {
                 lines.push(`${indent(level)}neo_fill(${node.rgb[0]}u, ${node.rgb[1]}u, ${node.rgb[2]}u);`);
             } else if (node.type === 'neoShow') {
                 lines.push(`${indent(level)}neo_show();`);
             } else if (node.type === 'neoClear') {
                 lines.push(`${indent(level)}neo_clear();`);
-            } else if (node.type === 'neoRainbow' && Number.isInteger(node.offset)) {
-                lines.push(`${indent(level)}neo_rainbow(${node.offset >>> 0}u);`);
-            } else if (node.type === 'neoShift' && Number.isInteger(node.step) && node.step >= -2147483648 && node.step <= 2147483647) {
-                lines.push(`${indent(level)}neo_shift(${node.step});`);
-            } else if (node.type === 'digitalWrite' && node.pin === 2 && (node.value === 0 || node.value === 1)) {
-                lines.push(`${indent(level)}uiap_d2_write(${node.value}u);`);
-            } else if (node.type === 'wait' && Number.isFinite(node.seconds) && node.seconds >= 0) {
+            } else if (node.type === 'neoRainbow' && (Number.isInteger(node.offset) || node.offset?.type)) {
+                if (node.offset?.type) { const v = lowerExpressionToC(node.offset, variableInfo); lines.push(`${indent(level)}{ int o=uiap_i32_mod(${v},100); u32 rem; neo_rainbow(uiap_udiv((u32)uiap_i32_add(uiap_i32_mul(o,1536),50),100u,&rem)); }`); }
+                else lines.push(`${indent(level)}neo_rainbow(${node.offset >>> 0}u);`);
+            } else if (node.type === 'neoShift' && (Number.isInteger(node.step) || node.step?.type)) {
+                const step = node.step?.type ? lowerExpressionToC(node.step, variableInfo) : `${node.step}`;
+                lines.push(`${indent(level)}neo_shift(${step});`);
+            } else if (node.type === 'digitalWrite' && node.pin === 2 && (node.value === 0 || node.value === 1 || node.value?.type)) {
+                if (node.value?.type) {
+                    const value = lowerExpressionToC(node.value, variableInfo);
+                    lines.push(`${indent(level)}uiap_d2_write((u32)(${value} != 0));`);
+                } else lines.push(`${indent(level)}uiap_d2_write(${node.value}u);`);
+            } else if (node.type === 'wait' && (Number.isFinite(node.seconds) || (ir.version === expressionIrVersion && node.seconds?.type))) {
+                if (node.seconds?.type) {
+                    const seconds = lowerExpressionToC(node.seconds, variableInfo);
+                    lines.push(`${indent(level)}{ int wait_seconds = ${seconds}; if (wait_seconds < 0 || wait_seconds > 4294967) uiap_runtime_fault(); uiap_wait_seconds((u32)wait_seconds); }`);
+                    continue;
+                }
                 const totalMs = Math.round(node.seconds * 1000);
+                if (!Number.isSafeInteger(totalMs) || totalMs < 0 || totalMs > 0xFFFFFFFF) throw new Error(`Wait duration out of range at ${node.sourceBlockId}.`);
                 const wholeSeconds = Math.floor(totalMs / 1000);
                 const remainderMs = totalMs % 1000;
                 if (wholeSeconds) lines.push(`${indent(level)}uiap_wait_seconds(${wholeSeconds}u);`);
                 if (remainderMs) lines.push(`${indent(level)}uiap_wait_milliseconds(${remainderMs}u);`);
-            } else if (node.type === 'repeat' && Number.isInteger(node.count) && node.count >= 0) {
+            } else if (node.type === 'repeat' && (Number.isInteger(node.count) || (ir.version === expressionIrVersion && node.count?.type))) {
                 const id = `repeat_${safeId(node.sourceBlockId)}`;
-                lines.push(`${indent(level)}for (u32 ${id} = 0; ${id} < ${node.count}u; ++${id}) {`);
+                if (node.count?.type) {
+                    const count = lowerExpressionToC(node.count, variableInfo);
+                    lines.push(`${indent(level)}int ${id}_count = ${count}; if (${id}_count < 0 || ${id}_count > 1000000) uiap_runtime_fault();`);
+                    lines.push(`${indent(level)}for (u32 ${id} = 0; ${id} < (u32)${id}_count; ++${id}) {`);
+                } else {
+                    if (node.count < 0 || node.count > 1000000) throw new Error(`Repeat count out of range at ${node.sourceBlockId}.`);
+                    lines.push(`${indent(level)}for (u32 ${id} = 0; ${id} < ${node.count}u; ++${id}) {`);
+                }
                 emit(node.body, level + 1);
                 lines.push(`${indent(level)}}`);
-            } else if (node.type === 'if' && typeof node.condition === 'string') {
-                lines.push(`${indent(level)}if (${node.condition}) {`);
+            } else if (node.type === 'if' && (typeof node.condition === 'string' || ir.version === expressionIrVersion)) {
+                const condition = typeof node.condition === 'string' ? node.condition : lowerExpressionToC(node.condition, variableInfo);
+                lines.push(`${indent(level)}if (${condition}) {`);
                 emit(node.body, level + 1);
                 if (node.elseBody) {
                     lines.push(`${indent(level)}} else {`);
                     emit(node.elseBody, level + 1);
                 }
                 lines.push(`${indent(level)}}`);
+            } else if (node.type === 'repeatUntil' && ir.version === expressionIrVersion) {
+                const condition = lowerExpressionToC(node.condition, variableInfo);
+                lines.push(`${indent(level)}while (!(${condition})) {`);
+                emit(node.body, level + 1);
+                lines.push(`${indent(level)}}`);
+            } else if (node.type === 'waitUntil' && ir.version === expressionIrVersion) {
+                const condition = lowerExpressionToC(node.condition, variableInfo);
+                lines.push(`${indent(level)}while (!(${condition})) uiap_wait_milliseconds(33u);`);
             } else if (node.type === 'forever') {
                 lines.push(`${indent(level)}for (;;) {`);
                 emit(node.body, level + 1);

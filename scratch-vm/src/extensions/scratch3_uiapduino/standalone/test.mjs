@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {projectTargetsFromRuntime, scratchToIR} from './scratch-frontend.mjs';
 import {generateC} from './c-generator.mjs';
+import {standaloneExtensionOpcodes} from './block-support.mjs';
 
 function block(id, opcode, next = null, inputs = {}, fields = {}, topLevel = false) {
     return {id, opcode, next, inputs, fields, topLevel, parent: topLevel ? null : 'parent'};
@@ -84,6 +85,35 @@ test('repeat nodes retain nesting in generated C', () => {
     assert.match(generateC(ir), /for \(u32 repeat_r_1 = 0; repeat_r_1 < 3u;/);
 });
 
+test('repeat count limit is enforced by frontend and generator', () => {
+    const target = {name: 'Stage', blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'repeat', {}, {}, true),
+        repeat: block('repeat', 'control_repeat', null, {TIMES: [1, 'count'], SUBSTACK: [2, 'write']}),
+        count: block('count', 'math_number', null, {}, {NUM: ['1000001', null]}),
+        write: block('write', 'uiapduino_digitalWrite', null, {PIN: [4, '2'], VALUE: [4, '1']})
+    }};
+    assert.ok(scratchToIR([target]).errors.some(error => error.blockId === 'repeat'));
+    assert.throws(() => generateC({version: 1, scripts: [{event: 'greenFlag', body: [{type: 'repeat', count: 1000001, sourceBlockId: 'repeat', body: []}]}]}), /Repeat count out of range/);
+});
+
+test('repeat until and wait until preserve live condition evaluation', () => {
+    const target = {name: 'Stage', blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'until', {}, {}, true),
+        until: block('until', 'control_repeat_until', 'wait-until', {CONDITION: [2, 'condition'], SUBSTACK: [2, 'write']}),
+        'wait-until': block('wait-until', 'control_wait_until', null, {CONDITION: [2, 'condition']}),
+        condition: block('condition', 'operator_gt', null, {OPERAND1: [1, 'one'], OPERAND2: [1, 'zero']}),
+        one: block('one', 'math_number', null, {}, {NUM: ['1', null]}),
+        zero: block('zero', 'math_number', null, {}, {NUM: ['0', null]}),
+        write: block('write', 'uiapduino_digitalWrite', null, {PIN: [4, '2'], VALUE: [4, '1']})
+    }};
+    const {ir, errors} = scratchToIR([target]);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(ir.scripts[0].body.map(node => node.type), ['repeatUntil', 'waitUntil']);
+    const code = generateC(ir);
+    assert.match(code, /while \(!\(\(\(1\) > \(0\)\)\)\)/);
+    assert.match(code, /uiap_wait_milliseconds\(33u\)/);
+});
+
 test('generator rejects invalid pin mode in a hand-built IR', () => {
     const ir = {version: 1, scripts: [{event: 'greenFlag', body: [{type: 'pinMode', pin: 6, mode: 1}]}]};
     assert.throws(() => generateC(ir), /D2/);
@@ -124,6 +154,57 @@ test('rejects executable event hats other than the green flag', () => {
     assert.ok(errors.some(error => error.blockId === 'key' && error.reason.includes('緑の旗')));
 });
 
+test('shared support registry contains exactly the standalone extension statement opcodes', () => {
+    assert.deepEqual([...standaloneExtensionOpcodes].sort(), [
+        'digitalWrite', 'neoBegin', 'neoBrightness', 'neoClear', 'neoFill', 'neoRainbow', 'neoSetColor', 'neoShift', 'neoShow', 'pinMode'
+    ]);
+});
+
+test('reports missing block input and nested next references with source metadata', () => {
+    const target = fixture();
+    target.blocks.high.inputs.VALUE = [1, 'missing-reporter'];
+    target.blocks['wait-two'].next = 'missing-next';
+    const {errors} = scratchToIR([target]);
+    assert.ok(errors.some(error => error.blockId === 'high' && error.reason.includes('missing-reporter')));
+    assert.ok(errors.some(error => error.blockId === 'missing-next' && error.reason.includes('wait-two')));
+});
+
+test('reads live Scratch block field objects and inline numeric shadow arrays', () => {
+    const target = {name: 'Sprite1', variables: {scoreId: {id: 'scoreId', name: 'score', type: '', value: 0}}, blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'set', {}, {}, true),
+        set: block('set', 'data_setvariableto', 'repeat', {VALUE: [3, null, [10, '5']]}, {VARIABLE: {name: 'VARIABLE', value: 'score', id: 'scoreId'}}),
+        repeat: block('repeat', 'control_repeat', null, {TIMES: [3, null, [10, '3']], SUBSTACK: [2, 'wait'] }),
+        wait: block('wait', 'control_wait', null, {DURATION: [3, null, [10, '0.25']]})
+    }};
+    const {ir, errors} = scratchToIR([target]);
+    assert.deepEqual(errors, []);
+    assert.equal(ir.scripts[0].body[0].variableId, 'scoreId');
+    assert.equal(ir.scripts[0].body[0].value.value, 5);
+    assert.equal(ir.scripts[0].body[1].count.value, 3);
+    assert.equal(ir.scripts[0].body[1].body[0].seconds, 0.25);
+});
+
+test('rejects serial event beside green flag and multiple green flags', () => {
+    const target = fixture();
+    target.blocks.serial = block('serial', 'uiapduino_whenSerialReceived', null, {}, {}, true);
+    const serialErrors = scratchToIR([target]).errors;
+    assert.ok(serialErrors.some(error => error.blockId === 'serial' && error.target === 'Stage' && error.opcode === 'uiapduino_whenSerialReceived'));
+    target.blocks.serial.opcode = 'event_whenflagclicked';
+    const multipleErrors = scratchToIR([target]).errors;
+    assert.ok(multipleErrors.some(error => error.opcode === '(multiple-scripts)'));
+});
+
+test('rejects nested unsupported reporters and custom block calls with diagnostics', () => {
+    const target = fixture();
+    target.blocks.high.inputs.VALUE = [1, 'unsupported-reporter'];
+    target.blocks['unsupported-reporter'] = block('unsupported-reporter', 'operator_random', null, {}, {}, false);
+    target.blocks['wait-two'].next = 'custom-call';
+    target.blocks['custom-call'] = block('custom-call', 'procedures_call', null, {}, {mutation: ['{}', null]});
+    const {errors} = scratchToIR([target]);
+    assert.ok(errors.some(error => error.blockId === 'unsupported-reporter' && error.opcode === 'operator_random'));
+    assert.ok(errors.some(error => error.blockId === 'custom-call' && error.opcode === 'procedures_call'));
+});
+
 test('reads inline Scratch numeric literal shadows from live VM input arrays', () => {
     const target = fixture();
     target.blocks['wait-one'].inputs.DURATION = [4, '1'];
@@ -133,6 +214,40 @@ test('reads inline Scratch numeric literal shadows from live VM input arrays', (
     assert.match(generateC(ir), /uiap_wait_seconds\(1u\);/);
 });
 
+test('reads inline Scratch variable reporters from live input arrays by variable ID', () => {
+    const target = {
+        name: 'Sprite1',
+        variables: {scoreId: {id: 'scoreId', name: 'score', type: '', value: 6}},
+        blocks: {
+            flag: block('flag', 'event_whenflagclicked', 'set', {}, {}, true),
+            set: block('set', 'data_setvariableto', null, {VALUE: [12, 'score', 'scoreId']}, {VARIABLE: ['score', 'scoreId']})
+        }
+    };
+    const {ir, errors} = scratchToIR([target]);
+    assert.deepEqual(errors, []);
+    assert.equal(ir.scripts[0].body[0].value.type, 'variable');
+    assert.equal(ir.scripts[0].body[0].value.variableId, 'scoreId');
+});
+
+test('accepts numeric text shadows for numeric inputs and diagnoses ordinary text', () => {
+    const target = {
+        name: 'Sprite1',
+        variables: {scoreId: {id: 'scoreId', name: 'score', type: '', value: 0}},
+        blocks: {
+            flag: block('flag', 'event_whenflagclicked', 'set', {}, {}, true),
+            set: block('set', 'data_setvariableto', null, {VALUE: [1, 'numeric-text']}, {VARIABLE: ['score', 'scoreId']}),
+            'numeric-text': block('numeric-text', 'text', null, {}, {TEXT: ['42', null]})
+        }
+    };
+    const compiled = scratchToIR([target]);
+    assert.deepEqual(compiled.errors, []);
+    assert.equal(compiled.ir.scripts[0].body[0].value.value, 42);
+
+    target.blocks['numeric-text'].fields.TEXT[0] = 'not a number';
+    const rejected = scratchToIR([target]).errors;
+    assert.ok(rejected.some(error => error.blockId === 'set' && error.reason.includes('Unsupported nested reporter text')));
+});
+
 test('reads math_positive_number shadows used by Scratch wait blocks', () => {
     const target = fixture();
     target.blocks['seconds-one'].opcode = 'math_positive_number';
@@ -140,6 +255,44 @@ test('reads math_positive_number shadows used by Scratch wait blocks', () => {
     const {ir, errors} = scratchToIR([target]);
     assert.deepEqual(errors, []);
     assert.match(generateC(ir), /uiap_wait_seconds\(1u\);/);
+});
+
+test('compiles variable assignment and nested arithmetic by variable ID and target scope', () => {
+    const target = {
+        name: 'Sprite1',
+        variables: {
+            localScore: {id: 'localScore', name: 'score', type: '', value: 4}
+        },
+        blocks: {
+            flag: block('flag', 'event_whenflagclicked', 'set', {}, {}, true),
+            set: block('set', 'data_setvariableto', 'change', {VALUE: [1, 'sum']}, {VARIABLE: ['score', 'localScore']}),
+            change: block('change', 'data_changevariableby', 'repeat', {VALUE: [1, 'one']}, {VARIABLE: ['score', 'localScore']}),
+            repeat: block('repeat', 'control_repeat', null, {TIMES: [1, 'global-ref'], SUBSTACK: [2, 'wait']}),
+            wait: block('wait', 'control_wait', null, {DURATION: [1, 'local-ref']}),
+            sum: block('sum', 'operator_add', null, {NUM1: [1, 'local-ref'], NUM2: [1, 'scaled']}),
+            'local-ref': block('local-ref', 'data_variable', null, {}, {VARIABLE: ['score', 'localScore']}),
+            scaled: block('scaled', 'operator_multiply', null, {NUM1: [1, 'global-ref'], NUM2: [1, 'two']}),
+            'global-ref': block('global-ref', 'data_variable', null, {}, {VARIABLE: ['score', 'globalScore']}),
+            two: block('two', 'math_number', null, {}, {NUM: ['2', null]}),
+            one: block('one', 'math_number', null, {}, {NUM: ['1', null]})
+        }
+    };
+    const stage = {name: 'Stage', isStage: true, variables: {globalScore: {id: 'globalScore', name: 'score', type: '', value: 9}}, blocks: {}};
+    const {ir, errors} = scratchToIR([stage, target]);
+    assert.deepEqual(errors, []);
+    assert.equal(ir.version, 2);
+    assert.equal(ir.variables.length, 2);
+    assert.notEqual(ir.variables[0].cName, ir.variables[1].cName);
+    assert.equal(ir.variables.find(variable => variable.id === 'globalScore').scope, 'stage');
+    assert.equal(ir.variables.find(variable => variable.id === 'localScore').scope, 'Sprite1');
+    assert.match(generateC(ir), /v_6c_6f_63_61_6c_53_63_6f_72_65 = 4;/);
+    assert.equal(ir.scripts[0].body[0].value.type, 'binary');
+    const code = generateC(ir);
+    assert.match(code, /v_6c_6f_63_61_6c_53_63_6f_72_65 = uiap_i32_add\(v_6c_6f_63_61_6c_53_63_6f_72_65, uiap_i32_mul\(v_67_6c_6f_62_61_6c_53_63_6f_72_65/);
+    assert.match(code, /v_6c_6f_63_61_6c_53_63_6f_72_65 = uiap_i32_add/);
+    assert.match(code, /int repeat_repeat_count = v_67_6c_6f_62_61_6c_53_63_6f_72_65/);
+    assert.equal((code.match(/int repeat_repeat_count =/g) || []).length, 1);
+    assert.match(code, /wait_seconds = v_6c_6f_63_61_6c_53_63_6f_72_65/);
 });
 
 test('converts the six NeoPixel sample blocks to native IR and C', () => {
@@ -204,16 +357,42 @@ test('converts NeoPixel brightness and one-based individual color blocks', () =>
     assert.match(code, /neo_set_pixel\(4u, 18u, 52u, 86u\); neo_show\(\);/);
 });
 
-test('rejects NeoPixel pixel indexes outside the one-based supported range', () => {
+test('out-of-range static NeoPixel pixel indexes safely become no-ops', () => {
     const target = {name: 'Sprite1', blocks: {
         flag: block('flag', 'event_whenflagclicked', 'pixel', {}, {}, true),
         pixel: block('pixel', 'uiapduino_neoSetColor', null, {INDEX: [1, 'index'], COLOR: [1, 'color']}),
         index: block('index', 'math_number', null, {}, {NUM: ['0', null]}),
         color: block('color', 'colour_picker', null, {}, {COLOUR: ['#123456', null]})
     }};
-    const {errors} = scratchToIR([target]);
-    assert.equal(errors.length, 1);
-    assert.match(errors[0].reason, /1 to 64/);
+    const {ir, errors} = scratchToIR([target]);
+    assert.deepEqual(errors, []);
+    assert.equal(ir.scripts[0].body[0].index, -1);
+    assert.doesNotMatch(generateC(ir), /neo_set_pixel\(4294967295u/);
+});
+
+test('lowers variable driven GPIO and NeoPixel scalar arguments with index safety', () => {
+    const variables = Object.fromEntries(['level','brightness','led','offset','step'].map(id => [id, {id, name: id, type: '', value: 1}]));
+    const target = {name: 'Sprite1', variables, blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'write', {}, {}, true),
+        write: block('write', 'uiapduino_digitalWrite', 'bright', {PIN: [4, '2'], VALUE: [2, 'level-ref']}),
+        bright: block('bright', 'uiapduino_neoBrightness', 'pixel', {BRIGHTNESS: [2, 'brightness-ref']}),
+        pixel: block('pixel', 'uiapduino_neoSetColor', 'rainbow', {INDEX: [2, 'led-ref'], COLOR: [1, 'color']}),
+        color: block('color', 'colour_picker', null, {}, {COLOUR: ['#010203', null]}),
+        rainbow: block('rainbow', 'uiapduino_neoRainbow', 'shift', {OFFSET: [2, 'offset-ref']}),
+        shift: block('shift', 'uiapduino_neoShift', null, {STEP: [2, 'step-ref']}),
+        'level-ref': block('level-ref', 'data_variable', null, {}, {VARIABLE: ['level', 'level']}),
+        'brightness-ref': block('brightness-ref', 'data_variable', null, {}, {VARIABLE: ['brightness', 'brightness']}),
+        'led-ref': block('led-ref', 'data_variable', null, {}, {VARIABLE: ['led', 'led']}),
+        'offset-ref': block('offset-ref', 'data_variable', null, {}, {VARIABLE: ['offset', 'offset']}),
+        'step-ref': block('step-ref', 'data_variable', null, {}, {VARIABLE: ['step', 'step']})
+    }};
+    const {ir, errors} = scratchToIR([target]);
+    assert.deepEqual(errors, []);
+    const code = generateC(ir);
+    assert.match(code, /uiap_d2_write\(\(u32\)\(v_6c_65_76_65_6c != 0\)\)/);
+    assert.match(code, /if\(led>=1 && \(u32\)led<=neo_count\)/);
+    assert.match(code, /if\(b<0\)b=0; if\(b>100\)b=100/);
+    assert.match(code, /neo_shift\(v_73_74_65_70\)/);
 });
 
 test('NeoPixel scales a separate copy before sending without changing original RGB', () => {

@@ -1,10 +1,15 @@
 const extensionPrefix = 'uiapduino_';
+const MAX_REPEAT_COUNT = 1000000;
+const MAX_WAIT_MILLISECONDS = 0xFFFFFFFF;
+import {binaryExpression, booleanExpression, numberExpression, unaryExpression, variableExpression} from './expression.mjs';
+import {standaloneExtensionOpcodes} from './block-support.mjs';
 
 function readInput(blocks, inputName, input) {
     if (!input) return undefined;
     // Primitive shadows can be stored inline by the live VM as [type, value]
     // rather than as a block ID. Keep the array so literal() can inspect type.
-    if (Array.isArray(input) && (input[0] === 4 || input[0] === 10)) return input;
+    if (Array.isArray(input) && [4, 10, 12].includes(input[0])) return input;
+    if (Array.isArray(input) && Array.isArray(input[2]) && [4, 10, 12].includes(input[2][0])) return input[2];
     const reference = Array.isArray(input) ? input[1] : input.block;
     if (typeof reference === 'string' && blocks[reference]) return blocks[reference];
     const shadow = Array.isArray(input) ? input[2] : input.shadow;
@@ -16,6 +21,16 @@ function readInput(blocks, inputName, input) {
 function fieldValue(block, name) {
     const field = block.fields?.[name];
     return Array.isArray(field) ? field[0] : field?.value;
+}
+
+function variableFieldId(block) {
+    const field = block.fields?.VARIABLE;
+    if (Array.isArray(field)) return field[1];
+    if (field && typeof field === 'object') {
+        if (field.id !== undefined || field.variableId !== undefined) return field.id ?? field.variableId;
+        if (field.value && typeof field.value === 'object') return field.value.id ?? field.value.variableId;
+    }
+    return fieldValue(block, 'VARIABLE_ID');
 }
 
 function literal(block) {
@@ -34,29 +49,52 @@ function literal(block) {
     return undefined;
 }
 
-function expression(blocks, block) {
-    if (block === true || block === false) return block ? '1' : '0';
+function expression(blocks, block, variables = new Map(), depth = 0) {
+    if (depth > 64) return undefined;
+    if (block === true || block === false) return booleanExpression(block, '(inline)');
+    if (!Array.isArray(block) && block?.opcode === 'text') {
+        const text = String(fieldValue(block, 'TEXT') ?? '').trim();
+        // Scratch numeric inputs can contain a text shadow. Accept only a
+        // complete decimal numeric token; arbitrary text must remain a type error.
+        if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text)) {
+            const numeric = Number(text);
+            if (Number.isFinite(numeric)) return numberExpression(numeric, block.id || '(text-number)');
+        }
+        return undefined;
+    }
+    // Scratch project input arrays can carry a variable reporter directly as
+    // [12, displayName, variableId], without a separately addressable block.
+    if (Array.isArray(block) && block[0] === 12) {
+        const id = block[2];
+        return variables.has(id) ? variableExpression(id, 'number', '(inline-variable)') : undefined;
+    }
     const value = literal(block);
     if (value !== undefined) {
-        if (typeof value === 'string') return JSON.stringify(value);
-        return Number.isFinite(value) ? String(value) : undefined;
+        return typeof value === 'number' && Number.isFinite(value) ? numberExpression(value, block?.id || '(literal)') : undefined;
     }
     if (!block || Array.isArray(block)) return undefined;
     const input = name => readInput(blocks, name, block.inputs?.[name]);
     const opcode = block.opcode;
+    if (opcode === 'data_variable') {
+        const id = variableFieldId(block);
+        const variable = variables.get(id);
+        return variable ? variableExpression(id, 'number', block.id) : undefined;
+    }
     const binary = {
         operator_add: '+', operator_subtract: '-', operator_multiply: '*', operator_divide: '/',
         operator_mod: '%', operator_equals: '==', operator_lt: '<', operator_gt: '>',
         operator_and: '&&', operator_or: '||'
     }[opcode];
     if (binary) {
-        const left = expression(blocks, input('NUM1') ?? input('OPERAND1'));
-        const right = expression(blocks, input('NUM2') ?? input('OPERAND2'));
-        return left !== undefined && right !== undefined ? `(${left} ${binary} ${right})` : undefined;
+        const left = expression(blocks, input('NUM1') ?? input('OPERAND1'), variables, depth + 1);
+        const right = expression(blocks, input('NUM2') ?? input('OPERAND2'), variables, depth + 1);
+        if (!left || !right) return undefined;
+        const op = {operator_add: 'add', operator_subtract: 'subtract', operator_multiply: 'multiply', operator_divide: 'divide', operator_mod: 'mod', operator_equals: 'equals', operator_lt: 'lt', operator_gt: 'gt', operator_and: 'and', operator_or: 'or'}[opcode];
+        return binaryExpression(op, left, right, ['equals', 'lt', 'gt', 'and', 'or'].includes(op) ? 'boolean' : 'number', block.id);
     }
     if (opcode === 'operator_not') {
-        const operand = expression(blocks, input('OPERAND'));
-        return operand !== undefined ? `(!${operand})` : undefined;
+        const operand = expression(blocks, input('OPERAND'), variables, depth + 1);
+        return operand ? unaryExpression('not', operand, 'boolean', block.id) : undefined;
     }
     return undefined;
 }
@@ -138,18 +176,27 @@ export function projectTargetsFromRuntime(runtime) {
                     }
                 }
             }
-            return {name, blocks};
+            return {name, isStage: Boolean(target.isStage), variables: target.variables || {}, blocks};
         }
 
         // JSON fixtures and older VM versions may provide a plain block map.
         // Keep the fallback confined to this frontend adapter.
-        return {name, blocks: blockContainer?._blocks || blockContainer || {}};
+        return {name, isStage: Boolean(target.isStage), variables: target.variables || {}, blocks: blockContainer?._blocks || blockContainer || {}};
     });
 }
 
 export function scratchToIR(targets) {
     const errors = [];
     const scripts = [];
+    const variableMap = new Map();
+    for (const target of targets || []) {
+        for (const [id, variable] of Object.entries(target.variables || {})) {
+            if (variable.type && variable.type !== '') continue;
+            const value = typeof variable.value === 'number' ? variable.value : Number(variable.value ?? 0);
+            const cName = `v_${[...String(id)].map(ch => ch.codePointAt(0).toString(16)).join('_')}`;
+            variableMap.set(id, {id, name: variable.name || id, scope: target.isStage ? 'stage' : target.name, value, valueType: 'number', cName});
+        }
+    }
     for (const target of targets || []) {
         const blocks = target.blocks || {};
         const topBlocks = Object.values(blocks).filter(block => block?.topLevel && !block.parent);
@@ -177,25 +224,8 @@ export function scratchToIR(targets) {
                     errors.push(issue({id: currentId}, target, '接続先ブロックが見つかりません。'));
                     break;
                 }
-                const input = name => readInput(blocks, name, block.inputs?.[name]);
-                if (block.opcode === 'control_forever' || block.opcode === 'control_repeat') {
-                    const substack = input('SUBSTACK');
-                    const nested = parseSubstack(substack, blocks, target, errors);
-                    if (block.opcode === 'control_forever') body.push({type: 'forever', body: nested, sourceBlockId: block.id});
-                    else {
-                        const countBlock = input('TIMES');
-                        const count = literal(countBlock);
-                        if (!Number.isInteger(count) || count < 0) errors.push(issue(block, target, '繰り返し回数は0以上の整数リテラルにしてください。'));
-                        else body.push({type: 'repeat', count, body: nested, sourceBlockId: block.id});
-                    }
-                } else if (block.opcode === 'control_if' || block.opcode === 'control_if_else') {
-                    const condition = expression(blocks, input('CONDITION'));
-                    if (condition === undefined) errors.push(issue(block, target, 'if 条件は数値・文字列リテラルと基本演算子で構成してください。'));
-                    else body.push({type: 'if', condition, body: parseSubstack(input('SUBSTACK'), blocks, target, errors), elseBody: block.opcode === 'control_if_else' ? parseSubstack(input('SUBSTACK2'), blocks, target, errors) : undefined, sourceBlockId: block.id});
-                } else {
-                    const statement = parseStatement(block, input, target, errors);
-                    if (statement) body.push(statement);
-                }
+                const node = parseExecutableBlock(block, blocks, target, errors, variableMap);
+                if (node) body.push(node);
                 currentId = block.next;
             }
             scripts.push({event: 'greenFlag', target: target.name || 'Stage', sourceBlockId: top.id, body});
@@ -203,14 +233,14 @@ export function scratchToIR(targets) {
     }
     if (scripts.length === 0 && errors.length === 0) errors.push({blockId: '(project)', opcode: '(none)', target: '(project)', reason: '緑の旗スクリプトがありません。'});
     if (scripts.length > 1) errors.push({blockId: '(project)', opcode: '(multiple-scripts)', target: '(project)', reason: '初期版は緑の旗スクリプト1本に対応します。'});
-    return {ir: {version: 1, scripts}, errors};
+    return {ir: {version: 2, variables: [...variableMap.values()], scripts}, errors};
 }
 
 function isEventHat(opcode) {
-    return typeof opcode === 'string' && (opcode.startsWith('event_') || opcode === 'control_start_as_clone');
+    return typeof opcode === 'string' && (opcode.startsWith('event_') || opcode === 'control_start_as_clone' || opcode === 'uiapduino_whenSerialReceived');
 }
 
-function parseSubstack(first, blocks, target, errors) {
+function parseSubstack(first, blocks, target, errors, variableMap = new Map()) {
     const body = [];
     const visited = new Set();
     let block = first;
@@ -220,31 +250,77 @@ function parseSubstack(first, blocks, target, errors) {
             break;
         }
         visited.add(block.id);
-        const input = name => readInput(blocks, name, block.inputs?.[name]);
-        if (block.opcode === 'control_forever' || block.opcode === 'control_repeat') {
-            const nested = parseSubstack(input('SUBSTACK'), blocks, target, errors);
-            if (block.opcode === 'control_forever') body.push({type: 'forever', body: nested, sourceBlockId: block.id});
-            else {
-                const count = literal(input('TIMES'));
-                if (!Number.isInteger(count) || count < 0) errors.push(issue(block, target, '繰り返し回数は0以上の整数リテラルにしてください。'));
-                else body.push({type: 'repeat', count, body: nested, sourceBlockId: block.id});
-            }
-        } else if (block.opcode === 'control_if' || block.opcode === 'control_if_else') {
-            const condition = expression(blocks, input('CONDITION'));
-            if (condition === undefined) errors.push(issue(block, target, 'if 条件は数値・文字列リテラルと基本演算子で構成してください。'));
-            else body.push({type: 'if', condition, body: parseSubstack(input('SUBSTACK'), blocks, target, errors), elseBody: block.opcode === 'control_if_else' ? parseSubstack(input('SUBSTACK2'), blocks, target, errors) : undefined, sourceBlockId: block.id});
-        } else {
-            const statement = parseStatement(block, input, target, errors);
-            if (statement) body.push(statement);
+        if (block.next && !blocks[block.next]) {
+            errors.push(issue({id: block.next}, target, `Substack next reference from ${block.id} is missing.`));
+            break;
         }
+        const node = parseExecutableBlock(block, blocks, target, errors, variableMap);
+        if (node) body.push(node);
         block = block.next ? blocks[block.next] : undefined;
     }
     return body;
 }
 
-function parseStatement(block, input, target, errors) {
+function parseExecutableBlock(block, blocks, target, errors, variableMap) {
+    for (const [inputName, inputValue] of Object.entries(block.inputs || {})) {
+        if (Array.isArray(inputValue) && [4, 10, 12].includes(inputValue[0])) continue;
+        const refs = Array.isArray(inputValue) ? inputValue.slice(1, 3) : [inputValue?.block, inputValue?.shadow];
+        for (const id of refs) if (typeof id === 'string' && !blocks[id]) errors.push(issue(block, target, `Input ${inputName} references missing block ${id}.`));
+    }
+    const input = name => readInput(blocks, name, block.inputs?.[name]);
+    const sourceBlockId = block.id;
+    if (block.opcode === 'control_forever') return {type: 'forever', body: parseSubstack(input('SUBSTACK'), blocks, target, errors, variableMap), sourceBlockId};
+    if (block.opcode === 'control_repeat') {
+        const count = expression(blocks, input('TIMES'), variableMap);
+        if (!count || count.valueType !== 'number' || (count.type === 'number' && (!Number.isInteger(count.value) || count.value < 0 || count.value > MAX_REPEAT_COUNT))) { errors.push(issue(block, target, 'repeat count must be an integer from 0 to 1000000.')); return null; }
+        return {type: 'repeat', count, body: parseSubstack(input('SUBSTACK'), blocks, target, errors, variableMap), sourceBlockId};
+    }
+    if (block.opcode === 'control_repeat_until') {
+        const condition = expression(blocks, input('CONDITION'), variableMap);
+        if (!condition) { errors.push(issue(block, target, 'repeat until requires a supported condition.')); return null; }
+        return {type: 'repeatUntil', condition, body: parseSubstack(input('SUBSTACK'), blocks, target, errors, variableMap), sourceBlockId};
+    }
+    if (block.opcode === 'control_if' || block.opcode === 'control_if_else') {
+        const condition = expression(blocks, input('CONDITION'), variableMap);
+        if (!condition) { errors.push(issue(block, target, 'if requires a supported condition.')); return null; }
+        return {type: 'if', condition, body: parseSubstack(input('SUBSTACK'), blocks, target, errors, variableMap), elseBody: block.opcode === 'control_if_else' ? parseSubstack(input('SUBSTACK2'), blocks, target, errors, variableMap) : undefined, sourceBlockId};
+    }
+    return parseStatement(block, input, target, errors, variableMap, blocks);
+}
+
+function firstUnsupportedReporter(blocks, block, visited = new Set()) {
+    if (!block || typeof block !== 'object' || Array.isArray(block) || visited.has(block.id)) return undefined;
+    visited.add(block.id);
+    const supported = new Set(['math_number', 'math_positive_number', 'data_variable', 'operator_add', 'operator_subtract', 'operator_multiply', 'operator_divide', 'operator_mod', 'operator_equals', 'operator_lt', 'operator_gt', 'operator_and', 'operator_or', 'operator_not']);
+    if (!supported.has(block.opcode) && !block.opcode?.startsWith(`${extensionPrefix}menu_`)) return block;
+    for (const input of Object.values(block.inputs || {})) {
+        const child = readInput(blocks, '', input);
+        const unsupported = firstUnsupportedReporter(blocks, child, visited);
+        if (unsupported) return unsupported;
+    }
+    return undefined;
+}
+
+function parseStatement(block, input, target, errors, variableMap = new Map(), blocks = {}) {
+    if (block.opcode === 'data_setvariableto' || block.opcode === 'data_changevariableby') {
+        const id = variableFieldId(block);
+        const variable = variableMap.get(String(id));
+        const value = expression(blocks, input('VALUE'), variableMap);
+        if (!variable) {
+            errors.push(issue(block, target, `Variable ID ${String(id)} is missing from target/Stage variable metadata (${[...variableMap.keys()].join(', ')}).`));
+            return null;
+        }
+        if (!value || value.valueType !== 'number') {
+            const rawValue = block.inputs?.VALUE;
+            const reporter = firstUnsupportedReporter(blocks, input('VALUE'));
+            const detail = reporter ? `Unsupported nested reporter ${reporter.opcode} (${reporter.id}).` : describeWaitInput(rawValue, input('VALUE'));
+            errors.push(issue(block, target, `Variable ${String(id)} assignment requires a supported numeric value expression. ${detail}`));
+            return null;
+        }
+        return {type: block.opcode === 'data_setvariableto' ? 'setVariable' : 'changeVariable', variableId: id, value, sourceBlockId: block.id};
+    }
     const opcode = block.opcode?.startsWith(extensionPrefix) ? block.opcode.slice(extensionPrefix.length) : block.opcode;
-    if (['neoBegin', 'neoBrightness', 'neoSetColor', 'neoFill', 'neoShow', 'neoClear', 'neoRainbow', 'neoShift'].includes(opcode)) {
+    if (standaloneExtensionOpcodes.has(opcode) && opcode !== 'pinMode' && opcode !== 'digitalWrite') {
         const fail = reason => { errors.push(issue(block, target, reason)); return null; };
         if (opcode === 'neoBegin') {
             const count = literal(input('COUNT'));
@@ -254,18 +330,22 @@ function parseStatement(block, input, target, errors) {
             return {type: 'neoBegin', count, brightness, sourceBlockId: block.id};
         }
         if (opcode === 'neoBrightness') {
-            const brightness = literal(input('BRIGHTNESS'));
-            if (!Number.isInteger(brightness) || brightness < 0 || brightness > 100) return fail('NeoPixel brightness must be an integer from 0 to 100.');
-            return {type: 'neoBrightness', brightness, sourceBlockId: block.id};
+            const raw = input('BRIGHTNESS');
+            const brightness = literal(raw) ?? expression(blocks, raw, variableMap);
+            if (!(typeof brightness === 'number' || brightness?.valueType === 'number')) return fail('NeoPixel brightness requires a numeric expression.');
+            return {type: 'neoBrightness', brightness: typeof brightness === 'number' ? Math.min(100, Math.max(0, Math.round(brightness))) : brightness, sourceBlockId: block.id};
         }
         if (opcode === 'neoSetColor') {
-            const index = literal(input('INDEX'));
+            const rawIndex = input('INDEX');
+            const parsedIndex = literal(rawIndex) ?? expression(blocks, rawIndex, variableMap);
+            const index = typeof parsedIndex === 'number' ? Math.round(parsedIndex) : parsedIndex;
             const color = literal(input('COLOR'));
             const match = typeof color === 'string' && /^#?([0-9a-f]{6})$/i.exec(color.trim());
-            if (!Number.isInteger(index) || index < 1 || index > 64) return fail('NeoPixel index must be an integer from 1 to 64.');
+            if (!(typeof index === 'number' || index?.valueType === 'number')) return fail('NeoPixel index requires a numeric expression.');
+            if (typeof index === 'number' && (!Number.isInteger(index) || index < 1 || index > 64)) return {type: 'neoSetColor', index: -1, rgb: [0, 0, 0], sourceBlockId: block.id};
             if (!match) return fail('NeoPixel color must be a literal color value.');
             const hex = match[1];
-            return {type: 'neoSetColor', index: index - 1, rgb: [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)], sourceBlockId: block.id};
+            return {type: 'neoSetColor', index: typeof index === 'number' ? index - 1 : index, rgb: [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)], sourceBlockId: block.id};
         }
         if (opcode === 'neoFill') {
             const color = literal(input('COLOR'));
@@ -276,9 +356,11 @@ function parseStatement(block, input, target, errors) {
         }
         if (opcode === 'neoShow' || opcode === 'neoClear') return {type: opcode, sourceBlockId: block.id};
         const key = opcode === 'neoRainbow' ? 'OFFSET' : 'STEP';
-        const value = literal(input(key));
-        if (!Number.isInteger(value) || (opcode === 'neoShift' && (value < -2147483648 || value > 2147483647))) return fail(`NeoPixel ${key} は${opcode === 'neoShift' ? '32ビット符号付き整数の' : ''}整数リテラルにしてください。`);
-        return {type: opcode, [opcode === 'neoRainbow' ? 'offset' : 'step']: opcode === 'neoRainbow' ? ((Math.round(value * 1536 / 100) % 1536) + 1536) % 1536 : value, sourceBlockId: block.id};
+        const raw = input(key);
+        const value = literal(raw) ?? expression(blocks, raw, variableMap);
+        if (!(typeof value === 'number' || value?.valueType === 'number')) return fail(`NeoPixel ${key} requires a numeric expression.`);
+        const normalized = opcode === 'neoRainbow' && typeof value === 'number' ? ((Math.round(value * 1536 / 100) % 1536) + 1536) % 1536 : (opcode === 'neoShift' && typeof value === 'number' ? Math.round(value) : value);
+        return {type: opcode, [opcode === 'neoRainbow' ? 'offset' : 'step']: normalized, sourceBlockId: block.id};
     }
     if (opcode === 'pinMode' || opcode === 'digitalWrite') {
         const pin = literal(input('PIN')) ?? Number(fieldValue(block, 'PIN'));
@@ -291,18 +373,30 @@ function parseStatement(block, input, target, errors) {
             if (mode !== 1) errors.push(issue(block, target, 'D2は出力モード（1）のみ対応します。'));
             return {type: 'pinMode', pin: 2, mode, sourceBlockId: block.id};
         }
-        const value = literal(input('VALUE')) ?? Number(fieldValue(block, 'VALUE'));
-        if (value !== 0 && value !== 1) errors.push(issue(block, target, '出力値はHIGH (1)またはLOW (0)にしてください。'));
+        const rawValue = input('VALUE');
+        const value = literal(rawValue) ?? expression(blocks, rawValue, variableMap) ?? Number(fieldValue(block, 'VALUE'));
+        if (!(typeof value === 'number' && Number.isFinite(value)) && value?.valueType !== 'number') {
+            const reporter = firstUnsupportedReporter(blocks, rawValue);
+            errors.push(issue(reporter || block, target, reporter ? `Unsupported nested reporter ${reporter.opcode}.` : 'digitalWrite VALUE requires a supported numeric expression.'));
+            return null;
+        }
         return {type: 'digitalWrite', pin: 2, value, sourceBlockId: block.id};
     }
     if (opcode === 'control_wait') {
         const rawDuration = block.inputs?.DURATION;
         const durationBlock = input('DURATION');
-        const seconds = literal(durationBlock);
-        if (!Number.isFinite(seconds) || seconds < 0 || !Number.isSafeInteger(Math.round(seconds * 1000))) {
+        const seconds = expression(blocks, durationBlock, variableMap);
+        const durationLiteral = literal(durationBlock);
+        if (durationLiteral !== undefined && (!Number.isFinite(durationLiteral) || durationLiteral < 0 || !Number.isSafeInteger(Math.round(durationLiteral * 1000)) || Math.round(durationLiteral * 1000) > MAX_WAIT_MILLISECONDS)) {
             errors.push(issue(block, target, `待ち時間は0以上で、ミリ秒に変換できる数値リテラルにしてください。（診断: ${describeWaitInput(rawDuration, durationBlock)}）`));
         }
-        return {type: 'wait', seconds, sourceBlockId: block.id};
+        if (!seconds || seconds.valueType !== 'number') errors.push(issue(block, target, 'wait duration must be a supported numeric expression.'));
+        return {type: 'wait', seconds: durationLiteral !== undefined ? durationLiteral : seconds, sourceBlockId: block.id};
+    }
+    if (opcode === 'control_wait_until') {
+        const condition = expression(blocks, input('CONDITION'), variableMap);
+        if (!condition) errors.push(issue(block, target, 'wait until requires a supported condition.'));
+        return condition ? {type: 'waitUntil', condition, sourceBlockId: block.id} : null;
     }
     errors.push(issue(block, target, `未対応ブロック ${block.opcode} はネイティブコードへ変換できません。`));
     return null;

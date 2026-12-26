@@ -81,8 +81,16 @@ Scratchのピン番号とCランタイムのピン定義を混ぜない。IRで�
 
 ### P2: 言語・ハードウェア拡張
 
-- [ ] 変数、演算、比較、条件分岐
+- [x] Phase 1変数、整数演算、比較、条件分岐、動的scalar引数。制約は `docs/standalone-block-support.md` を参照
 - [ ] 複数スクリプトの協調スケジューラ
 - [ ] 高精度時間源
-- [ ] NeoPixel IR/API/driver。NeoPixel実機検証は別途実施
+- [x] NeoPixel IR/API/driver。新しい組合せの実機波形検証は未実施
 - [ ] 初回資材取得後のCache API/IndexedDBによるオフライン利用
+
+## Phase 1 expression and safety update
+
+IR v2 stores expressions as typed AST nodes (`number`, `boolean`, `variable`, `binary`, `unary`) with source block IDs. It does not store C text or target-specific integer type names. Phase 1 lowers general numeric values to checked signed 32-bit operations. Fractional division is never silently truncated; a non-integral integer division halts through the runtime fault path. Fractional literal seconds remain supported by `control_wait` and are rounded to milliseconds. Dynamic wait values are integer seconds.
+
+Runtime faults halt in a tight loop without changing reset/boot registers. The program configures the existing V1.4 PD4 LOW reset-to-bootloader path before executing user blocks. Hardware recovery remains expected through the physical reset path, but the new fault cases have not been physically exercised.
+
+Local combined Wasm validation used RV32EC/ILP32E, entry `0x00000000`, ELF flags `0x9` (RVC/RVE), Flash 1,876 bytes including initialized data, RAM 396 bytes plus 512-byte stack reserve. A NeoPixel-free GPIO build retained no `.data` or `.bss` and had `.text` 392 bytes after linker garbage collection. These measurements are local toolchain results, not physical-board measurements.

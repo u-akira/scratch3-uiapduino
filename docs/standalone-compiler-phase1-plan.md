@@ -30,64 +30,64 @@ Scratch変数・演算・条件・動的引数を、既存のScratch runtime →
 
 ### P1-1 IR v2と式の意味
 
-- [ ] `number`, `boolean`, `variable`, `binary`, `unary`式ノードと文ノードのschemaを定義する。式IRへCソース文字列を格納しない。
-- [ ] `sourceBlockId`、IR version、変数宣言（ID・scope・初期値・型）を定義する。
-- [ ] 数値型、比較・論理演算、truthiness、剰余、ゼロ除算、overflow、型不一致の診断規則を決める。
-- [ ] 数値演算のC loweringを実装し、無効IRをgenerator入口で拒否する。
-- [ ] operator各種の入れ子・型・境界に関する意味テストを追加する。
+- [x] `number`, `boolean`, `variable`, `binary`, `unary`式ノードと文ノードのschemaを定義する。式IRへCソース文字列を格納しない。
+- [x] `sourceBlockId`、IR version、変数宣言（ID・scope・初期値・型）を定義する。
+- [x] 数値型、比較・論理演算、truthiness、剰余、ゼロ除算、overflow、型不一致の診断規則を決める。
+- [x] 数値演算のC loweringを実装し、無効IRをgenerator入口で拒否する。
+- [x] operator各種の入れ子・型・境界に関する意味テストを追加する。
 
 **完了条件:** IR schemaテストと意味ベースの評価テストが通り、不正IRがCへ出ない。
 
 ### P1-2 変数とScratch標準演算
 
-- [ ] `projectTargetsFromRuntime`でtarget variable metadataをIR入力へ渡す。
-- [ ] `data_variable`, `data_setvariableto`, `data_changevariableby`をIDベースで実装する。
-- [ ] Stage/globalとsprite-localの同名変数、初期値、未解決IDを検証する。
-- [ ] add/subtract/multiply/divide/mod/equals/lt/gt/and/or/notを式IRへ変換する。
-- [ ] ネスト式、変数代入・加算・参照、条件式・数値引数での演算利用をテストする。
+- [x] `projectTargetsFromRuntime`でtarget variable metadataをIR入力へ渡す。
+- [x] `data_variable`, `data_setvariableto`, `data_changevariableby`をIDベースで実装する。
+- [x] Stage/globalとsprite-localの同名変数、初期値、未解決IDを検証する。
+- [x] add/subtract/multiply/divide/mod/equals/lt/gt/and/or/notを式IRへ変換する。
+- [x] ネスト式、変数代入・加算・参照、条件式・数値引数での演算利用をテストする。
 
 **完了条件:** 異なるtargetの同名変数が衝突せず、初期値と代入結果が生成コードの観測可能な挙動に反映される。
 
 ### P1-3 制御ブロックと上限検査
 
-- [ ] top-levelとsubstackの制御解析を単一parserへまとめる。
-- [ ] if / if_else / repeat / waitを式IRで処理する。
-- [ ] repeat回数の安全上限を定義しfrontendとgeneratorの双方で検証する。回数はloop entry時に1回評価する。
-- [ ] repeat_until / wait_untilを実装し、条件評価タイミングと待機間隔を明記する。
-- [ ] wait秒→millisecond/u32変換の有限性・丸め・上限・積のoverflowを検証する。小数秒対応を維持する。
-- [ ] 境界値・境界外・条件変化タイミングを含むテストを追加する。
+- [x] top-levelとsubstackの制御解析を単一parserへまとめる。
+- [x] if / if_else / repeat / waitを式IRで処理する。
+- [x] repeat回数の安全上限を定義しfrontendとgeneratorの双方で検証する。回数はloop entry時に1回評価する。
+- [x] repeat_until / wait_untilを実装し、条件評価タイミングと待機間隔を明記する。
+- [x] wait秒→millisecond/u32変換の有限性・丸め・上限・積のoverflowを検証する。小数秒対応を維持する。
+- [x] 境界値・境界外・条件変化タイミングを含むテストを追加する。
 
 **完了条件:** ループや待機に範囲外値・未定義演算が生成されず、評価回数を挙動テストで確認できる。
 
 ### P1-4 UIAPduino動的引数
 
-- [ ] digitalWrite VALUEを式に対応し、0/1以外を安全に扱う。
-- [ ] neoBrightness、neoSetColor INDEX、neoRainbow OFFSET、neoShift STEPを式に対応する。
-- [ ] LED番号の1始まり検証と0始まり変換、実行時countに対する境界保護を行う。
-- [ ] 通常runtime仕様との差を照合し、今回扱わない可変引数（COUNT、GPIO PIN等）を明記する。
-- [ ] NeoPixel driverの波形生成・送信中処理を変更せず、既存回帰テストを維持する。
+- [x] digitalWrite VALUEを式に対応し、0/1以外を安全に扱う。
+- [x] neoBrightness、neoSetColor INDEX、neoRainbow OFFSET、neoShift STEPを式に対応する。
+- [x] LED番号の1始まり検証と0始まり変換、実行時countに対する境界保護を行う。
+- [x] 通常runtime仕様との差を照合し、今回扱わない可変引数（COUNT、GPIO PIN等）を明記する。
+- [x] NeoPixel driverの波形生成・送信中処理を変更せず、既存回帰テストを維持する。
 
 **完了条件:** 動的値でも配列外アクセス・危険な符号変換がなく、固定値の既存GPIO/NeoPixelケースが維持される。
 
 ### P1-5 解析診断と対応表示
 
-- [ ] event/scriptの実行対象判定を整理し、非対応イベント帽子を無視しない。
-- [ ] 複数green flag、serial event併存、block参照切れ、循環、未対応reporter/mutator/my-block呼び出しを診断する。
-- [ ] 実行経路上の未対応ブロックをopcode・ID・target・block name・reason付きで列挙する。
-- [ ] 孤立した単独ブロックと管理操作ブロックは引き続きコンパイル対象外にする。
-- [ ] palette ✓/×とfrontendのopcode定義を共有し、制約付きopcodeの制限をblock support docへ書く。
+- [x] event/scriptの実行対象判定を整理し、非対応イベント帽子を無視しない。
+- [x] 複数green flag、serial event併存、block参照切れ、循環、未対応reporter/mutator/my-block呼び出しを診断する。
+- [x] 実行経路上の未対応ブロックをopcode・ID・target・block name・reason付きで列挙する。
+- [x] 孤立した単独ブロックと管理操作ブロックは引き続きコンパイル対象外にする。
+- [x] palette ✓/×とfrontendのopcode定義を共有し、制約付きopcodeの制限をblock support docへ書く。
 
 **完了条件:** 対象となる不正・未対応構成はすべてコンパイルを止め、対応表示に不一致がない。
 
 ### P1-6 実Wasm・メモリ・module検証
 
-- [ ] 組み合わせfixtureからWasmでELF/BINを生成する。
-- [ ] signed arithmetic、除算・剰余を使う場合のリンク結果とcompiler helper依存を検査する。
-- [ ] Flash 16 KiB、RAM 2 KiB、stack予約512 bytes、RV32EC/ILP32E、entry 0x00000000、write address 0x08000000を確認する。
-- [ ] NeoPixelあり/なしでFlash/RAM/mapを比較し、未使用driver/bufferの残留を確認する。
-- [ ] ELF検証、BIN size/SHA-256検証、PD4 LOW reset/recovery経路を回帰確認する。
-- [ ] Xcratch `npm run build:module` と `npm run verify:module` を実行する。
-- [ ] standalone opcode別対応表と設計書を更新する。実機未検証項目は未検証と記録する。
+- [x] 組み合わせfixtureからWasmでELF/BINを生成する。
+- [x] signed arithmetic、除算・剰余を使う場合のリンク結果とcompiler helper依存を検査する。
+- [x] Flash 16 KiB、RAM 2 KiB、stack予約512 bytes、RV32EC/ILP32E、entry 0x00000000、write address 0x08000000を確認する。
+- [x] NeoPixelあり/なしでFlash/RAM/mapを比較し、未使用driver/bufferの残留を確認する。
+- [x] ELF検証、BIN size/SHA-256検証、PD4 LOW reset/recovery経路を回帰確認する。
+- [x] Xcratch `npm run build:module` と `npm run verify:module` を実行する。
+- [x] standalone opcode別対応表と設計書を更新する。実機未検証項目は未検証と記録する。
 
 **完了条件:** 指定Nodeテスト全件、実Wasm BIN生成、容量検査、Xcratch module build/verifyが成功する。実機書き込みはしない。
 
@@ -170,3 +170,16 @@ Scratch変数・演算・条件・動的引数を、既存のScratch runtime →
 - [x] Post-change Node suite 42/42, `npm.cmd run build:module`, and `npm.cmd run verify:module` succeeded.
 - [x] Combined BIN SHA-256 `8c94a4a4609e912f3bfb9569b111193f294b008737cf65689a3576ee7d517cd7`; ELF SHA-256 `358c16894e4966abf855bf2f07847949403bc9aae61a4c0bc40908c372ec0376`.
 - [x] P1-6 build verified locally. No hardware write or physical board check was performed.
+
+
+## Phase 1.1 regression fixes (2026-12-26)
+
+- [x] Scratch input resolution prefers a connected primary block to its shadow in serialized project JSON and live VM input shapes. Missing connected IDs and unsupported connected reporters fail compilation; unconnected numeric, text, and math_whole_number shadows remain supported.
+- [x] Fixed checked multiplication overflow detection for both operand orders. Host C execution tests cover multiplication boundaries plus add, subtract, negate, division, and modulo behavior.
+- [x] Hardened IR v2 validation for structured expressions, variable IDs/types, required statement fields, literal ranges, and unknown nodes. IR v1 compatibility remains a separate path and its generated version header is preserved.
+- [x] Aligned digitalWrite with index.js and normal firmware semantics: zero LOW, nonzero HIGH for constants, variables, and expressions.
+- [x] Node suite: 56/56. Wasm GPIO fixture: BIN 436 bytes, .text 432, .data 4, .bss 0. Wasm NeoPixel fixture: BIN 1,228 bytes, .text 1,224, .data 4, .bss 392. A 512-byte stack reserve gives RAM totals 516 and 908 bytes. Both fit Flash 16 KiB / RAM 2 KiB.
+- [x] ELF entry 0x00000000, flags 0x9 (RVC/RVE), RV32E attributes; no undefined symbols. Xcratch module build and verify passed.
+- [x] User-confirmed hardware cases: variable-driven GPIO blinking; repeat_until with variable updates, comparison and fractional wait; variable-driven NeoPixel brightness. No Phase 1.1 hardware write was performed.
+
+Issue #5 remains open; current frontend and generator enforce repeat count 0..1,000,000 and the test suite exercises the boundaries. Issue #6 remains open; current clock setup uses 24 MHz HCLK with SysTick compare 3000 and the /8 counter source (1 ms tick). Fractional wait succeeded in the user's hardware case, but no precision measurement was made. Neither issue was closed.

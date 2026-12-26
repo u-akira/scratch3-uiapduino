@@ -1,6 +1,6 @@
 # Standalone compiler block support
 
-Status: Phase 1 implementation and local Wasm build verified. Physical hardware behavior for the new variable/operator/control combinations is not verified.
+Status: Phase 1 and Phase 1.1 regression checks pass. The user confirmed the three Phase 1 hardware cases listed below. Other arithmetic boundaries, error-stop recovery, and dynamic NeoPixel color/index combinations have not been verified on hardware.
 
 ## Scratch standard blocks
 
@@ -22,6 +22,28 @@ Status: Phase 1 implementation and local Wasm build verified. Physical hardware 
 | `control_wait_until` | Yes | Condition rechecked every 33 ms. |
 
 General numeric expressions use Phase 1 signed 32-bit integer behavior. A Scratch `text` shadow is accepted in a numeric input only when its full trimmed content is a decimal numeric token; ordinary text, fractional literals, and non-finite values are rejected. Fractional literal seconds remain supported in `control_wait`. The expression IR uses abstract `number` and `boolean` types and does not encode C or target ABI types.
+
+## Phase 1.1 regression notes
+
+- Connected input blocks take precedence over their shadow defaults. A missing connected block reference is an error; a shadow is used only when the primary input is unconnected.
+- `digitalWrite` matches the regular runtime: numeric zero writes LOW and any nonzero signed 32-bit value writes HIGH, whether supplied as a literal, variable, or expression.
+- Checked multiplication now detects overflow in either operand order, including `INT32_MIN * -1`. Host execution tests also cover add, subtract, negate, exact division, and Scratch-style modulo boundaries.
+- IR v2 accepts structured expressions only and validates statement fields before C generation. The legacy IR v1 path remains separately supported.
+- Runtime arithmetic faults stop in a tight loop. The existing V1.4 reset-to-bootloader path remains configured before user code, but hardware recovery from each fault has not been exercised.
+- Local Wasm fixture results: NeoPixel-free GPIO output `.text` 432 bytes, `.data` 4 bytes, `.bss` 0, BIN 436 bytes; NeoPixel output `.text` 1,224 bytes, `.data` 4 bytes, `.bss` 392, BIN 1,228 bytes. The 512-byte stack reserve gives 516 and 908 bytes of RAM respectively. Both are within 16 KiB Flash and 2 KiB RAM.
+
+### User-confirmed hardware cases
+
+1. Variable-driven GPIO blinking succeeded.
+2. `repeat_until`, variable updates, comparisons, and fractional-second wait succeeded.
+3. Variable-driven NeoPixel brightness changes succeeded.
+
+These checks confirm only the listed programs. They do not confirm arithmetic overflow behavior, fault recovery, every supported reporter/input shape, or all dynamic NeoPixel arguments.
+
+### Issue status
+
+- Issue [#5](https://github.com/u-akira/scratch3-uiapduino/issues/5) remains open. Frontend and generator checks enforce repeat count 0..1,000,000, including runtime values; local tests cover boundaries. The issue was not closed.
+- Issue [#6](https://github.com/u-akira/scratch3-uiapduino/issues/6) remains open. The generated clock setup selects 24 MHz HCLK and uses SysTick compare 3000 with the /8 counter source, yielding the intended 1 ms tick. Fractional waits worked in the user's hardware case, but a full timing accuracy measurement was not done. The issue was not closed.
 
 ## UIAPduino extension blocks
 

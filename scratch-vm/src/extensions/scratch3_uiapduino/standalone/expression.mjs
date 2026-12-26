@@ -37,7 +37,7 @@ export function validateExpression(expression, variables = new Map(), path = 'ex
     if (typeof expression.sourceBlockId !== 'string' || !expression.sourceBlockId) return fail('missing sourceBlockId');
     if (!Object.values(expressionValueTypes).includes(expression.valueType)) return fail('unsupported valueType');
     if (expression.type === 'number') {
-        if (expression.valueType !== 'number' || typeof expression.value !== 'number' || !Number.isFinite(expression.value)) return fail('invalid numeric literal');
+        if (expression.valueType !== 'number' || !Number.isInteger(expression.value) || expression.value < -2147483648 || expression.value > 2147483647) return fail('invalid Phase 1 signed 32-bit numeric literal');
         return {valid: true, valueType: 'number'};
     }
     if (expression.type === 'boolean') {
@@ -73,31 +73,142 @@ export function validateExpression(expression, variables = new Map(), path = 'ex
     return fail(`unsupported expression node type ${String(expression.type)}`);
 }
 
-export function validateProgramIR(ir, variables = new Map()) {
-    if (!ir || ir.version !== expressionIrVersion || !Array.isArray(ir.scripts) || ir.scripts.length !== 1) {
+export function validateProgramIR(ir) {
+    if (!ir || ir.version !== expressionIrVersion || !Array.isArray(ir.scripts) || ir.scripts.length !== 1 || !Array.isArray(ir.variables)) {
         return {valid: false, path: 'ir', message: `expected IR version ${expressionIrVersion} with one script`};
     }
     const script = ir.scripts[0];
-    if (script.event !== 'greenFlag' || !Array.isArray(script.body)) return {valid: false, path: 'scripts[0]', message: 'expected greenFlag script body'};
+    if (!script || typeof script !== 'object' || script.event !== 'greenFlag' || !Array.isArray(script.body)) return {valid: false, path: 'scripts[0]', message: 'expected greenFlag script body'};
+    const fail = (path, message) => ({valid: false, path, message});
+    const ids = new Set();
+    const symbols = new Set();
+    for (let i = 0; i < ir.variables.length; i++) {
+        const variable = ir.variables[i];
+        const path = `variables[${i}]`;
+        if (!variable || typeof variable !== 'object' || Array.isArray(variable)) return fail(path, 'expected variable metadata');
+        if (typeof variable.id !== 'string' || !variable.id || ids.has(variable.id)) return fail(`${path}.id`, 'missing or duplicate variable ID');
+        if (!Number.isInteger(variable.value) || variable.value < -2147483648 || variable.value > 2147483647) return fail(`${path}.value`, 'expected signed 32-bit initial value');
+        if (variable.valueType !== 'number') return fail(`${path}.valueType`, 'expected number variable');
+        if (typeof variable.scope !== 'string' || !variable.scope) return fail(`${path}.scope`, 'expected variable scope');
+        if (typeof variable.cName !== 'string' || !/^v_[A-Za-z0-9_]+$/.test(variable.cName) || symbols.has(variable.cName)) return fail(`${path}.cName`, 'invalid or duplicate C symbol');
+        ids.add(variable.id);
+        symbols.add(variable.cName);
+    }
+    const variableMap = new Map(ir.variables.map(variable => [variable.id, variable]));
+    const expression = (candidate, expectedType, path) => {
+        if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate) || !candidate.type) return fail(path, 'expected structured Expression IR node');
+        const checked = validateExpression(candidate, variableMap, path);
+        if (!checked.valid) return checked;
+        if (checked.valueType !== expectedType) return fail(path, `expected ${expectedType} expression, got ${checked.valueType}`);
+        return {valid: true};
+    };
+    const numeric = (value, path, {expressionAllowed = true, integer = true, min = -2147483648, max = 2147483647} = {}) => {
+        if (expressionAllowed && value && typeof value === 'object' && !Array.isArray(value)) return expression(value, 'number', path);
+        if (typeof value !== 'number' || !Number.isFinite(value) || (integer && !Number.isInteger(value)) || value < min || value > max) return fail(path, 'invalid numeric value or range');
+        return {valid: true};
+    };
+    const rgb = (value, path) => {
+        if (!Array.isArray(value) || value.length !== 3 || value.some(channel => !Number.isInteger(channel) || channel < 0 || channel > 255)) return fail(path, 'expected three RGB bytes');
+        return {valid: true};
+    };
+    const commonFields = new Set(['type', 'sourceBlockId']);
+    const allowedFields = {
+        setVariable: ['variableId', 'value'], changeVariable: ['variableId', 'value'],
+        pinMode: ['pin', 'mode'], digitalWrite: ['pin', 'value'],
+        neoBegin: ['count', 'brightness'], neoBrightness: ['brightness'],
+        neoSetColor: ['index', 'rgb'], neoFill: ['rgb'], neoShow: [], neoClear: [],
+        neoRainbow: ['offset'], neoShift: ['step'], wait: ['seconds'],
+        repeat: ['count', 'body'], if: ['condition', 'body', 'elseBody'],
+        repeatUntil: ['condition', 'body'], waitUntil: ['condition'], forever: ['body']
+    };
     const visit = (nodes, path) => {
         for (let i = 0; i < nodes.length; i++) {
             const node = nodes[i];
             const nodePath = `${path}[${i}]`;
             if (!node || typeof node !== 'object' || typeof node.sourceBlockId !== 'string' || !node.sourceBlockId) return {valid: false, path: nodePath, message: 'invalid statement node provenance'};
-            for (const key of ['condition', 'value', 'count', 'seconds', 'brightness', 'index', 'offset', 'step']) {
-                const candidate = node[key];
-                if (candidate && typeof candidate === 'object' && candidate.type) {
-                    const checked = validateExpression(candidate, variables, `${nodePath}.${key}`);
-                    if (!checked.valid) return checked;
+            const fields = allowedFields[node.type];
+            if (!fields) return fail(`${nodePath}.type`, `unknown statement type ${String(node.type)}`);
+            const allowed = new Set([...commonFields, ...fields]);
+            for (const key of Object.keys(node)) if (!allowed.has(key)) return fail(`${nodePath}.${key}`, 'unexpected statement field');
+            const require = key => Object.hasOwn(node, key) && node[key] !== undefined ? {valid: true} : fail(`${nodePath}.${key}`, 'required field missing');
+            let checked;
+            switch (node.type) {
+            case 'setVariable':
+            case 'changeVariable':
+                checked = require('variableId'); if (!checked.valid) return checked;
+                if (typeof node.variableId !== 'string' || !variableMap.has(node.variableId)) return fail(`${nodePath}.variableId`, 'unknown variable ID');
+                checked = require('value'); if (!checked.valid) return checked;
+                checked = expression(node.value, 'number', `${nodePath}.value`); if (!checked.valid) return checked;
+                break;
+            case 'pinMode':
+                if (node.pin !== 2 || node.mode !== 1) return fail(nodePath, 'only D2 output mode is supported');
+                break;
+            case 'digitalWrite':
+                if (node.pin !== 2) return fail(`${nodePath}.pin`, 'only D2 is supported');
+                checked = numeric(node.value, `${nodePath}.value`); if (!checked.valid) return checked;
+                break;
+            case 'neoBegin':
+                checked = numeric(node.count, `${nodePath}.count`, {expressionAllowed: false, min: 1, max: 64}); if (!checked.valid) return checked;
+                checked = numeric(node.brightness, `${nodePath}.brightness`, {expressionAllowed: false, min: 0, max: 100}); if (!checked.valid) return checked;
+                break;
+            case 'neoBrightness':
+                checked = numeric(node.brightness, `${nodePath}.brightness`, {min: 0, max: 100}); if (!checked.valid) return checked;
+                break;
+            case 'neoSetColor':
+                checked = numeric(node.index, `${nodePath}.index`, {min: -1, max: 63}); if (!checked.valid) return checked;
+                checked = rgb(node.rgb, `${nodePath}.rgb`); if (!checked.valid) return checked;
+                break;
+            case 'neoFill':
+                checked = rgb(node.rgb, `${nodePath}.rgb`); if (!checked.valid) return checked;
+                break;
+            case 'neoRainbow':
+                checked = numeric(node.offset, `${nodePath}.offset`, {min: 0, max: 1535}); if (!checked.valid) return checked;
+                break;
+            case 'neoShift':
+                checked = numeric(node.step, `${nodePath}.step`); if (!checked.valid) return checked;
+                break;
+            case 'wait':
+                if (node.seconds && typeof node.seconds === 'object') {
+                    checked = expression(node.seconds, 'number', `${nodePath}.seconds`);
+                } else {
+                    const ms = Math.round(node.seconds * 1000);
+                    checked = typeof node.seconds === 'number' && Number.isFinite(node.seconds) && node.seconds >= 0 && Number.isSafeInteger(ms) && ms <= 0xFFFFFFFF
+                        ? {valid: true} : fail(`${nodePath}.seconds`, 'invalid seconds literal or millisecond range');
                 }
+                if (!checked.valid) return checked;
+                break;
+            case 'repeat':
+                checked = numeric(node.count, `${nodePath}.count`, {min: 0, max: 1000000}); if (!checked.valid) return checked;
+                checked = require('body'); if (!checked.valid) return checked;
+                if (!Array.isArray(node.body)) return fail(`${nodePath}.body`, 'expected statement list');
+                break;
+            case 'if':
+                checked = expression(node.condition, 'boolean', `${nodePath}.condition`); if (!checked.valid) return checked;
+                checked = require('body'); if (!checked.valid) return checked;
+                if (!Array.isArray(node.body)) return fail(`${nodePath}.body`, 'expected statement list');
+                if (node.elseBody !== undefined && !Array.isArray(node.elseBody)) return fail(`${nodePath}.elseBody`, 'expected statement list');
+                break;
+            case 'repeatUntil':
+                checked = expression(node.condition, 'boolean', `${nodePath}.condition`); if (!checked.valid) return checked;
+                checked = require('body'); if (!checked.valid) return checked;
+                if (!Array.isArray(node.body)) return fail(`${nodePath}.body`, 'expected statement list');
+                break;
+            case 'waitUntil':
+                checked = expression(node.condition, 'boolean', `${nodePath}.condition`); if (!checked.valid) return checked;
+                break;
+            case 'forever':
+                checked = require('body'); if (!checked.valid) return checked;
+                if (!Array.isArray(node.body)) return fail(`${nodePath}.body`, 'expected statement list');
+                break;
+            case 'neoShow':
+            case 'neoClear':
+                break;
             }
             if (node.body !== undefined) {
-                if (!Array.isArray(node.body)) return {valid: false, path: `${nodePath}.body`, message: 'expected statement list'};
                 const nested = visit(node.body, `${nodePath}.body`);
                 if (!nested.valid) return nested;
             }
             if (node.elseBody !== undefined) {
-                if (!Array.isArray(node.elseBody)) return {valid: false, path: `${nodePath}.elseBody`, message: 'expected statement list'};
                 const nested = visit(node.elseBody, `${nodePath}.elseBody`);
                 if (!nested.valid) return nested;
             }
@@ -140,7 +251,7 @@ export function checkedArithmeticC() {
         'static int uiap_i32_add(int a,int b) { if ((b>0 && a>2147483647-b)||(b<0 && a<(-2147483647-1)-b)) uiap_runtime_fault(); return a+b; }',
         'static int uiap_i32_sub(int a,int b) { if ((b<0 && a>2147483647+b)||(b>0 && a<(-2147483647-1)+b)) uiap_runtime_fault(); return a-b; }',
         'static int uiap_i32_neg(int a) { if (a==(-2147483647-1)) uiap_runtime_fault(); return -a; }',
-        'static int uiap_i32_mul(int a,int b) { u32 x=(u32)a, y=(u32)b, acc=0u, limit=((a<0) != (b<0))?0x80000000u:0x7FFFFFFFu; if(a<0)x=0u-x; if(b<0)y=0u-y; while(y) { if(y&1u) { if(acc>limit-x) uiap_runtime_fault(); acc+=x; } y>>=1; if(y) { if(x>limit/2u) uiap_runtime_fault(); x<<=1; } } if(((a<0)!=(b<0)) && acc) { if(acc==0x80000000u) return (-2147483647-1); return -(int)acc; } return (int)acc; }',
+        'static int uiap_i32_mul(int a,int b) { u32 x=(u32)a, y=(u32)b, acc=0u, limit=((a<0) != (b<0))?0x80000000u:0x7FFFFFFFu; if(a<0)x=0u-x; if(b<0)y=0u-y; while(y) { if(y&1u) { if(x>limit || acc>limit-x) uiap_runtime_fault(); acc+=x; } y>>=1; if(y) { if(x>limit/2u) uiap_runtime_fault(); x<<=1; } } if(((a<0)!=(b<0)) && acc) { if(acc==0x80000000u) return (-2147483647-1); return -(int)acc; } return (int)acc; }',
         'static int uiap_i32_div_exact(int a,int b) { u32 r,q,ua=(u32)a,ub=(u32)b; if(!b || (a==(-2147483647-1) && b==-1)) uiap_runtime_fault(); if(a<0)ua=0u-ua; if(b<0)ub=0u-ub; q=uiap_udiv(ua,ub,&r); if(r) uiap_runtime_fault(); if((a<0)!=(b<0)) { if(q==0x80000000u) return (-2147483647-1); return -(int)q; } return (int)q; }',
         'static int uiap_i32_mod(int a,int b) { u32 r,q,ua=(u32)a,ub=(u32)b; if(!b || (a==(-2147483647-1) && b==-1)) uiap_runtime_fault(); if(a<0)ua=0u-ua; if(b<0)ub=0u-ub; q=uiap_udiv(ua,ub,&r); (void)q; if(r && ((a<0)!=(b<0))) r=ub-r; if((b<0) && r) { if(r==0x80000000u) return (-2147483647-1); return -(int)r; } return (int)r; }'
     ].join('\n');

@@ -9,12 +9,15 @@ function readInput(blocks, inputName, input) {
     // Primitive shadows can be stored inline by the live VM as [type, value]
     // rather than as a block ID. Keep the array so literal() can inspect type.
     if (Array.isArray(input) && [4, 10, 12].includes(input[0])) return input;
-    if (Array.isArray(input) && Array.isArray(input[2]) && [4, 10, 12].includes(input[2][0])) return input[2];
     const reference = Array.isArray(input) ? input[1] : input.block;
-    if (typeof reference === 'string' && blocks[reference]) return blocks[reference];
+    // An occupied primary connection always wins. If its ID is broken, return
+    // undefined so the caller's missing-reference diagnostic stops compilation;
+    // never mask the defect with the shadow's default value.
+    if (typeof reference === 'string') return blocks[reference];
+    if (reference !== undefined && reference !== null) return reference;
     const shadow = Array.isArray(input) ? input[2] : input.shadow;
     if (typeof shadow === 'string' && blocks[shadow]) return blocks[shadow];
-    if (Array.isArray(input) && input.length > 1 && typeof input[1] !== 'string') return input[1];
+    if (Array.isArray(shadow) && [4, 10, 12].includes(shadow[0])) return shadow;
     return undefined;
 }
 
@@ -385,6 +388,10 @@ function parseStatement(block, input, target, errors, variableMap = new Map(), b
         if (!(typeof value === 'number' && Number.isFinite(value)) && value?.valueType !== 'number') {
             const reporter = firstUnsupportedReporter(blocks, rawValue);
             errors.push(issue(reporter || block, target, reporter ? `Unsupported nested reporter ${reporter.opcode}.` : 'digitalWrite VALUE requires a supported numeric expression.'));
+            return null;
+        }
+        if (typeof value === 'number' && (!Number.isInteger(value) || value < -2147483648 || value > 2147483647)) {
+            errors.push(issue(block, target, 'digitalWrite VALUE must be a signed 32-bit integer or numeric expression.'));
             return null;
         }
         return {type: 'digitalWrite', pin: 2, value, sourceBlockId: block.id};

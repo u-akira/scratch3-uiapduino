@@ -214,6 +214,75 @@ test('reads inline Scratch numeric literal shadows from live VM input arrays', (
     assert.match(generateC(ir), /uiap_wait_seconds\(1u\);/);
 });
 
+test('prefers connected arithmetic and variable reporters over their shadows', () => {
+    const target = {
+        name: 'Sprite1',
+        variables: {scoreId: {id: 'scoreId', name: 'score', type: '', value: 4}},
+        blocks: {
+            flag: block('flag', 'event_whenflagclicked', 'set', {}, {}, true),
+            set: block('set', 'data_setvariableto', 'set-variable', {VALUE: [3, 'sum', [4, '0']]}, {VARIABLE: ['score', 'scoreId']}),
+            sum: block('sum', 'operator_add', null, {NUM1: [1, 'two', [4, '0']], NUM2: [4, '3']}),
+            two: block('two', 'math_number', null, {}, {NUM: ['2', null]}),
+            'set-variable': block('set-variable', 'data_setvariableto', null, {VALUE: {block: 'score-ref', shadow: 'zero-shadow'}}, {VARIABLE: ['score', 'scoreId']}),
+            'zero-shadow': block('zero-shadow', 'math_number', null, {}, {NUM: ['0', null]}),
+            'score-ref': block('score-ref', 'data_variable', null, {}, {VARIABLE: ['score', 'scoreId']})
+        }
+    };
+    const {ir, errors} = scratchToIR([target]);
+    assert.deepEqual(errors, []);
+    assert.equal(ir.scripts[0].body[0].value.type, 'binary');
+    assert.equal(ir.scripts[0].body[0].value.left.value, 2);
+    assert.equal(ir.scripts[0].body[0].value.right.value, 3);
+    assert.equal(ir.scripts[0].body[1].value.type, 'variable');
+    assert.equal(ir.scripts[0].body[1].value.variableId, 'scoreId');
+});
+
+test('uses project JSON and live VM shadow-only values when no block is connected', () => {
+    const target = {
+        name: 'Sprite1',
+        variables: {scoreId: {id: 'scoreId', name: 'score', type: '', value: 0}},
+        blocks: {
+            flag: block('flag', 'event_whenflagclicked', 'set', {}, {}, true),
+            set: block('set', 'data_setvariableto', 'wait', {VALUE: [3, null, 'number-shadow']}, {VARIABLE: ['score', 'scoreId']}),
+            'number-shadow': block('number-shadow', 'math_whole_number', null, {}, {NUM: ['7', null]}),
+            wait: block('wait', 'control_wait', null, {DURATION: [3, null, [10, '0.25']]})
+        }
+    };
+    const {ir, errors} = scratchToIR([target]);
+    assert.deepEqual(errors, []);
+    assert.equal(ir.scripts[0].body[0].value.value, 7);
+    assert.equal(ir.scripts[0].body[1].seconds, 0.25);
+});
+
+test('does not fall back to a shadow when a connected Scratch block ID is missing', () => {
+    const target = {
+        name: 'Sprite1',
+        variables: {scoreId: {id: 'scoreId', name: 'score', type: '', value: 0}},
+        blocks: {
+            flag: block('flag', 'event_whenflagclicked', 'set', {}, {}, true),
+            set: block('set', 'data_setvariableto', null, {VALUE: [3, 'missing-expression', [4, '0']]}, {VARIABLE: ['score', 'scoreId']})
+        }
+    };
+    const {ir, errors} = scratchToIR([target]);
+    assert.ok(errors.some(error => error.reason.includes('missing-expression')));
+    assert.equal(ir.scripts[0].body.length, 0);
+});
+
+test('does not hide an unsupported connected reporter behind a valid shadow', () => {
+    const target = {
+        name: 'Sprite1',
+        variables: {scoreId: {id: 'scoreId', name: 'score', type: '', value: 0}},
+        blocks: {
+            flag: block('flag', 'event_whenflagclicked', 'set', {}, {}, true),
+            set: block('set', 'data_setvariableto', null, {VALUE: [3, 'unsupported', [4, '0']]}, {VARIABLE: ['score', 'scoreId']}),
+            unsupported: block('unsupported', 'operator_random', null, {}, {}, false)
+        }
+    };
+    const {ir, errors} = scratchToIR([target]);
+    assert.ok(errors.some(error => error.blockId === 'set' && error.reason.includes('operator_random (unsupported)')));
+    assert.equal(ir.scripts[0].body.length, 0);
+});
+
 test('reads inline Scratch variable reporters in assignments and repeat counts by variable ID', () => {
     const target = {
         name: 'Sprite1',
@@ -411,6 +480,40 @@ test('lowers variable driven GPIO and NeoPixel scalar arguments with index safet
     assert.match(code, /if\(led>=1 && \(u32\)led<=neo_count\)/);
     assert.match(code, /if\(b<0\)b=0; if\(b>100\)b=100/);
     assert.match(code, /neo_shift\(v_73_74_65_70\)/);
+});
+
+test('digitalWrite treats every signed integer value consistently for literals, variables, and expressions', () => {
+    const values = [0, 1, 2, -1, -2147483648, 2147483647];
+    for (const value of values) {
+        const target = {name: 'Sprite1', blocks: {
+            flag: block('flag', 'event_whenflagclicked', 'write', {}, {}, true),
+            write: block('write', 'uiapduino_digitalWrite', null, {PIN: [4, '2'], VALUE: [4, String(value)]})
+        }};
+        const {ir, errors} = scratchToIR([target]);
+        assert.deepEqual(errors, []);
+        assert.equal(ir.scripts[0].body[0].value, value);
+        assert.match(generateC(ir), new RegExp(`uiap_d2_write\\(${value === 0 ? '0' : '1'}u\\);`));
+    }
+
+    const symbol = 'v_6c_65_76_65_6c_49_64';
+    for (const value of values) {
+        const target = {name: 'Sprite1', variables: {levelId: {id: 'levelId', name: 'level', type: '', value}}, blocks: {
+            flag: block('flag', 'event_whenflagclicked', 'write', {}, {}, true),
+            write: block('write', 'uiapduino_digitalWrite', null, {PIN: [4, '2'], VALUE: [12, 'level', 'levelId']})
+        }};
+        const {ir, errors} = scratchToIR([target]);
+        assert.deepEqual(errors, []);
+        assert.match(generateC(ir), new RegExp(`uiap_d2_write\\(\\(u32\\)\\(${symbol} != 0\\)\\);`));
+    }
+
+    const expressionTarget = {name: 'Sprite1', variables: {levelId: {id: 'levelId', name: 'level', type: '', value: 2}}, blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'write', {}, {}, true),
+        write: block('write', 'uiapduino_digitalWrite', null, {PIN: [4, '2'], VALUE: [1, 'sum']}),
+        sum: block('sum', 'operator_add', null, {NUM1: [12, 'level', 'levelId'], NUM2: [4, '0']})
+    }};
+    const {ir, errors} = scratchToIR([expressionTarget]);
+    assert.deepEqual(errors, []);
+    assert.match(generateC(ir), new RegExp(`uiap_d2_write\\(\\(u32\\)\\(uiap_i32_add\\(${symbol}, 0\\) != 0\\)\\);`));
 });
 
 test('NeoPixel scales a separate copy before sending without changing original RGB', () => {

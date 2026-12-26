@@ -6,15 +6,17 @@ export function generateC(ir) {
     if (!ir || ![1, expressionIrVersion].includes(ir.version) || !Array.isArray(ir.scripts) || ir.scripts.length !== 1) {
         throw new Error('単独動作のC生成は、緑の旗スクリプト1本のIRを必要とします。');
     }
-    const variableInfo = new Map((ir.variables || []).map(variable => [variable.id, variable]));
     if (ir.version === expressionIrVersion) {
-        const validation = validateProgramIR(ir, variableInfo);
+        const validation = validateProgramIR(ir);
         if (!validation.valid) throw new Error(`Invalid IR at ${validation.path}: ${validation.message}`);
+    } else if (ir.scripts[0]?.event !== 'greenFlag' || !Array.isArray(ir.scripts[0]?.body)) {
+        throw new Error('Invalid legacy IR: expected one greenFlag script body.');
     }
+    const variableInfo = new Map((ir.variables || []).map(variable => [variable.id, variable]));
     const script = ir.scripts[0];
     if (script.event !== 'greenFlag') throw new Error('未対応の開始イベントです。');
     const lines = [
-        '/* Generated from Scratch IR v1. D2 maps to CH32V003 PC0. */',
+        `/* Generated from Scratch IR v${ir.version}. D2 maps to CH32V003 PC0. */`,
         'typedef unsigned int u32;',
         'typedef unsigned char u8;',
         'typedef unsigned short u16;',
@@ -155,11 +157,11 @@ export function generateC(ir) {
             } else if (node.type === 'neoShift' && (Number.isInteger(node.step) || node.step?.type)) {
                 const step = node.step?.type ? lowerExpressionToC(node.step, variableInfo) : `${node.step}`;
                 lines.push(`${indent(level)}neo_shift(${step});`);
-            } else if (node.type === 'digitalWrite' && node.pin === 2 && (node.value === 0 || node.value === 1 || node.value?.type)) {
+            } else if (node.type === 'digitalWrite' && node.pin === 2 && ((Number.isInteger(node.value) && node.value >= -2147483648 && node.value <= 2147483647) || node.value?.type)) {
                 if (node.value?.type) {
                     const value = lowerExpressionToC(node.value, variableInfo);
                     lines.push(`${indent(level)}uiap_d2_write((u32)(${value} != 0));`);
-                } else lines.push(`${indent(level)}uiap_d2_write(${node.value}u);`);
+                } else lines.push(`${indent(level)}uiap_d2_write(${node.value !== 0 ? 1 : 0}u);`);
             } else if (node.type === 'wait' && (Number.isFinite(node.seconds) || (ir.version === expressionIrVersion && node.seconds?.type))) {
                 if (node.seconds?.type) {
                     const seconds = lowerExpressionToC(node.seconds, variableInfo);

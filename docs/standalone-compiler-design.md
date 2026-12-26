@@ -46,7 +46,7 @@ Scratchのピン番号とCランタイムのピン定義を混ぜない。IRで�
 
 復元BINは `sketches/ScratchUiapduino.ino.bin`。ビルド画面で取得後SHA-256 `16e3f82d30db48e26d0f4108158a44c8bc9141c84c390204c5021100ba35375b` と一致することを確認する。実機フラッシュは本実装作業では行わない。
 
-対象基板はUIAPduino CH32V003 V1.4。起動時にFLASH `BOOT_MODE` bit 14を設定し、リセットボタン操作後にPFIC system resetを要求してrv003usbブートローダへ移る。V1.4公式例に合わせてPD4 (USB D-) をLOWにする。Scratch生成runtimeはSysTick CMPRを1000とし、Scratchの1秒待ちが実機で約1秒になることをユーザーが確認済み。初回の対応BIN導入時は従来のブート操作が必要で、対応BIN導入後はリセットボタンからB803へ切り替える経路が実機確認済み。
+対象基板はUIAPduino CH32V003 V1.4。起動時にFLASH BOOT_MODE bit 14を設定し、リセットボタン操作後にPFIC system resetを要求してrv003usbブートローダへ移る。V1.4公式例に合わせてPD4 (USB D-) をLOWにする。現行生成runtimeは24 MHz HCLKを明示的に設定し、/8のSysTickカウンタにcompare値3000を設定するため、1 ms tickとなる。ユーザーは変数更新・比較を含むrepeat_untilと小数秒waitの組合せが実機で動作することを確認した。初回の対応BIN導入時は従来のブート操作が必要で、対応BIN導入後はリセットボタンからB803へ切り替える経路が実機確認済み。
 
 現行生成BINの書き込みと復元を本統合コードから実機確認したわけではない。今回の変更では実機フラッシュを実行していない。書き込みは既存rv003usb flasherから物理Flash `0x08000000`へ行い、ブートローダー領域には触れない前提を維持する。
 
@@ -94,3 +94,14 @@ IR v2 stores expressions as typed AST nodes (`number`, `boolean`, `variable`, `b
 Runtime faults halt in a tight loop without changing reset/boot registers. The program configures the existing V1.4 PD4 LOW reset-to-bootloader path before executing user blocks. Hardware recovery remains expected through the physical reset path, but the new fault cases have not been physically exercised.
 
 Local combined Wasm validation used RV32EC/ILP32E, entry `0x00000000`, ELF flags `0x9` (RVC/RVE), Flash 1,876 bytes including initialized data, RAM 396 bytes plus 512-byte stack reserve. A NeoPixel-free GPIO build retained no `.data` or `.bss` and had `.text` 392 bytes after linker garbage collection. These measurements are local toolchain results, not physical-board measurements.
+
+
+## Phase 1.1 regression record
+
+The compiler now resolves connected Scratch inputs before shadows, rejects missing connected references, and refuses unsupported connected reporters hidden behind shadows. IR v2 is validated before C source generation; IR v1 retains its separate compatibility path. digitalWrite uses normal firmware semantics for literals, variables, and expressions: zero is LOW and nonzero is HIGH.
+
+Host C execution checks multiplication overflow in either order, including INT32_MIN * -1, and exercises add/subtract/negate/divide/modulo boundaries. Runtime arithmetic faults still halt in a tight loop without changing the V1.4 reset/restore setup. Fault recovery itself has not been tested on hardware.
+
+Local Phase 1.1 Wasm fixtures used RV32EC/ILP32E with entry 0x00000000, ELF flags 0x9 (RVC/RVE), and no undefined symbols. GPIO-only output measured .text 432, .data 4, .bss 0, BIN 436 bytes. The NeoPixel fixture measured .text 1,224, .data 4, .bss 392, BIN 1,228 bytes. With a 512-byte stack reserve the RAM totals are 516 and 908 bytes, both within the 2 KiB limit. These fixtures differ from the earlier combined integration fixture, so the raw size figures are not a same-program before/after comparison.
+
+The user confirmed three earlier hardware cases: variable-driven GPIO blinking; repeat_until with variable updates, comparison and fractional wait; and variable-driven NeoPixel brightness. Other arithmetic boundaries, runtime fault recovery, and dynamic NeoPixel color/index combinations remain unverified on hardware.

@@ -39,7 +39,7 @@ function literal(block) {
         if (block[0] === 4 || block[0] === 10) return Number(block[1]);
         return undefined;
     }
-    if (block.opcode === 'math_number' || block.opcode === 'math_positive_number') return Number(fieldValue(block, 'NUM'));
+    if (block.opcode === 'math_number' || block.opcode === 'math_positive_number' || block.opcode === 'math_whole_number') return Number(fieldValue(block, 'NUM'));
     if (block.opcode === 'colour_picker') return String(fieldValue(block, 'COLOUR') ?? fieldValue(block, 'COLOR') ?? '');
     if (block.opcode === 'text') return String(fieldValue(block, 'TEXT') ?? '');
     if (block.opcode?.startsWith(`${extensionPrefix}menu_`)) {
@@ -271,8 +271,15 @@ function parseExecutableBlock(block, blocks, target, errors, variableMap) {
     const sourceBlockId = block.id;
     if (block.opcode === 'control_forever') return {type: 'forever', body: parseSubstack(input('SUBSTACK'), blocks, target, errors, variableMap), sourceBlockId};
     if (block.opcode === 'control_repeat') {
-        const count = expression(blocks, input('TIMES'), variableMap);
-        if (!count || count.valueType !== 'number' || (count.type === 'number' && (!Number.isInteger(count.value) || count.value < 0 || count.value > MAX_REPEAT_COUNT))) { errors.push(issue(block, target, 'repeat count must be an integer from 0 to 1000000.')); return null; }
+        const rawCount = block.inputs?.TIMES;
+        const resolvedCount = input('TIMES');
+        const count = expression(blocks, resolvedCount, variableMap);
+        if (!count || count.valueType !== 'number' || (count.type === 'number' && (!Number.isInteger(count.value) || count.value < 0 || count.value > MAX_REPEAT_COUNT))) {
+            const reporter = firstUnsupportedReporter(blocks, resolvedCount);
+            const detail = reporter ? `Unsupported nested reporter ${reporter.opcode} (${reporter.id}).` : describeWaitInput(rawCount, resolvedCount);
+            errors.push(issue(block, target, `repeat count must be an integer from 0 to 1000000. ${detail}`));
+            return null;
+        }
         return {type: 'repeat', count, body: parseSubstack(input('SUBSTACK'), blocks, target, errors, variableMap), sourceBlockId};
     }
     if (block.opcode === 'control_repeat_until') {
@@ -291,7 +298,7 @@ function parseExecutableBlock(block, blocks, target, errors, variableMap) {
 function firstUnsupportedReporter(blocks, block, visited = new Set()) {
     if (!block || typeof block !== 'object' || Array.isArray(block) || visited.has(block.id)) return undefined;
     visited.add(block.id);
-    const supported = new Set(['math_number', 'math_positive_number', 'data_variable', 'operator_add', 'operator_subtract', 'operator_multiply', 'operator_divide', 'operator_mod', 'operator_equals', 'operator_lt', 'operator_gt', 'operator_and', 'operator_or', 'operator_not']);
+    const supported = new Set(['math_number', 'math_positive_number', 'math_whole_number', 'data_variable', 'operator_add', 'operator_subtract', 'operator_multiply', 'operator_divide', 'operator_mod', 'operator_equals', 'operator_lt', 'operator_gt', 'operator_and', 'operator_or', 'operator_not']);
     if (!supported.has(block.opcode) && !block.opcode?.startsWith(`${extensionPrefix}menu_`)) return block;
     for (const input of Object.values(block.inputs || {})) {
         const child = readInput(blocks, '', input);

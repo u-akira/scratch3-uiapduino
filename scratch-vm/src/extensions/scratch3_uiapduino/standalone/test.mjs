@@ -214,19 +214,22 @@ test('reads inline Scratch numeric literal shadows from live VM input arrays', (
     assert.match(generateC(ir), /uiap_wait_seconds\(1u\);/);
 });
 
-test('reads inline Scratch variable reporters from live input arrays by variable ID', () => {
+test('reads inline Scratch variable reporters in assignments and repeat counts by variable ID', () => {
     const target = {
         name: 'Sprite1',
         variables: {scoreId: {id: 'scoreId', name: 'score', type: '', value: 6}},
         blocks: {
             flag: block('flag', 'event_whenflagclicked', 'set', {}, {}, true),
-            set: block('set', 'data_setvariableto', null, {VALUE: [12, 'score', 'scoreId']}, {VARIABLE: ['score', 'scoreId']})
+            set: block('set', 'data_setvariableto', 'repeat', {VALUE: [12, 'score', 'scoreId']}, {VARIABLE: ['score', 'scoreId']}),
+            repeat: block('repeat', 'control_repeat', null, {TIMES: [12, 'score', 'scoreId']})
         }
     };
     const {ir, errors} = scratchToIR([target]);
     assert.deepEqual(errors, []);
     assert.equal(ir.scripts[0].body[0].value.type, 'variable');
     assert.equal(ir.scripts[0].body[0].value.variableId, 'scoreId');
+    assert.equal(ir.scripts[0].body[1].count.type, 'variable');
+    assert.equal(ir.scripts[0].body[1].count.variableId, 'scoreId');
 });
 
 test('accepts numeric text shadows for numeric inputs and diagnoses ordinary text', () => {
@@ -255,6 +258,21 @@ test('reads math_positive_number shadows used by Scratch wait blocks', () => {
     const {ir, errors} = scratchToIR([target]);
     assert.deepEqual(errors, []);
     assert.match(generateC(ir), /uiap_wait_seconds\(1u\);/);
+});
+
+test('reads Scratch math_whole_number shadows used for repeat counts', () => {
+    const target = {
+        name: 'Sprite1',
+        blocks: {
+            flag: block('flag', 'event_whenflagclicked', 'repeat', {}, {}, true),
+            repeat: block('repeat', 'control_repeat', null, {TIMES: [1, 'count'], SUBSTACK: [2, 'wait']}),
+            count: block('count', 'math_whole_number', null, {}, {NUM: ['3', null]}),
+            wait: block('wait', 'control_wait', null, {DURATION: [4, '1']})
+        }
+    };
+    const {ir, errors} = scratchToIR([target]);
+    assert.deepEqual(errors, []);
+    assert.equal(ir.scripts[0].body[0].count.value, 3);
 });
 
 test('compiles variable assignment and nested arithmetic by variable ID and target scope', () => {

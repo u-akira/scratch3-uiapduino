@@ -36,7 +36,7 @@ https://tarosay.github.io/scratch3-uiapduino/uiapduino.mjs
 `docs/` を挟んであるのはそのためで、中の構成をどう変えても URL は動かない。
 リポジトリを分けることになっても、成果物をこの置き場へ持ってくれば URL は無事。
 
-GitHub Pages の公開元は **main ブランチの `/docs`** に設定すること。
+GitHub Pages の公開元は **GitHub Actions** に設定する。mainへのpush後、Actionsがビルドした `docs/` を直接デプロイする。
 
 将来の変種（I2C 版など）は横に並べる。`uiapduino-i2c.mjs` のように。
 そのとき `extensionId` も必ず別にすること（同じにすると片方のプロジェクトが
@@ -84,17 +84,39 @@ npm run build
 |---|---|
 | `prebuild` | 本体を `scratch-vm/` から `src/vm/extensions/block/` へ複製 |
 | `build` | rollup で `dist/uiapduino.mjs` を作る |
-| `postbuild` | それを `../docs/` へ置く（＝公開される場所） |
+| `postbuild` | それを `../docs/` へ置く（ActionsのPages artifactにも含める） |
 
-**試しにビルドしただけでも `docs/` は更新される。** 毎回コピーしているのは
-「ビルドしたのに公開し忘れる」を防ぐため。忘れると古いものが配られ続け、しかも黙って起きる。
-公開したくない変更はコミットしないこと。`git status` を見れば、ずれているかは分かる。
+**ローカルでビルドすると `docs/` は更新される。** `docs/uiapduino.mjs` と map はローカル確認用の生成スナップショットとしてGit追跡を維持する。GitHub Pagesのデプロイはmain上でActionsが作ったartifactを使うため、公開のためにこれらを手動でビルド・コミットする必要はない。
 
 `setup-dev.mjs` の引数は scratch-vm の場所。`ArgumentType` / `BlockType` / `Cast` を
 そこから借りるだけなので、`build-scratch3-uiapduino.ps1` が clone したものをそのまま指せる。
 省略すると `../scratch-vm` を見る。
 
 Windows ではリンクにジャンクションを使うので、開発者モードも管理者権限も要らない。
+
+## CIとGitHub Pagesへの公開
+
+Pull RequestではLinuxとWindowsの両方でstandaloneテストを実行し、Xcratch moduleをビルド・検証するだけで、公開しない。Windows jobではMSVCを使う算術境界テストも実行する。mainへのpush（Pull Requestのマージを含む）では、検証成功後にActionsが `docs/` artifactをGitHub Pagesへデプロイする。生成したmjs/mapをmainへ自動コミットしない。
+
+### 初回設定
+
+GitHub repositoryの **Settings → Pages → Build and deployment → Source** を **GitHub Actions** にする。workflowはmain以外からデプロイしない。既存の公開URL `https://tarosay.github.io/scratch3-uiapduino/uiapduino.mjs` と、Wasm資材・復元BINのパスは維持する。
+
+### Actionsの確認と再実行
+
+**Actions → Build and deploy Xcratch extension to GitHub Pages** でworkflow runを確認する。テストまたはmodule検証が失敗したrunにはdeploy jobが進まない。mainから手動で再デプロイする場合は **Run workflow** を選び、branchに `main` を指定する。失敗内容は該当jobのstep logを確認する。
+
+ローカルでCIと同じmodule buildを確認する場合は、repository rootで次を実行する。
+
+```powershell
+node --test scratch-vm/src/extensions/scratch3_uiapduino/standalone/test.mjs scratch-vm/src/extensions/scratch3_uiapduino/standalone/*.test.mjs
+cd xcratch
+npm ci
+npm run build
+npm run verify:module
+```
+
+`npm run build` は既存の `sync-block.mjs`、Rollup設定、`publish-docs.mjs` を使い、mjs/mapを生成する。生成ファイルの手動コミットは公開条件ではない。
 
 ## 動作確認
 

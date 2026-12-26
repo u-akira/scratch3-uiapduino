@@ -210,7 +210,7 @@ Google Chrome 151.0.7922.137 (x86_64)
 | `sketches/ScratchUiapduino.ino.bin` | 上をビルドしたもの。`sketchBin.js` の元 |
 | `build-scratch3-uiapduino.ps1` | ビルドスクリプト |
 | `xcratch/` | Xcratch 版のビルド環境（詳細は [`xcratch/README.md`](xcratch/README.md)） |
-| `docs/uiapduino.mjs` | **配っている Xcratch 版のモジュール**。GitHub Pages が `/docs` を公開している |
+| `docs/uiapduino.mjs` | Xcratch版モジュールのローカル生成スナップショット。mainではActionsが最新ソースから作った`docs/` artifactをGitHub Pagesへ公開する |
 | `README.md` / `LICENSE` | このファイルとライセンス |
 
 `xcratch/` の下にブロックの実装はありません。ビルドのたびに上の 2 ファイルを複製して

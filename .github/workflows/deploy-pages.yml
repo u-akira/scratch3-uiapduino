@@ -1,0 +1,96 @@
+name: Build and deploy Xcratch extension to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows-tests:
+    name: Standalone tests (Windows host C compiler)
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+      - name: Set up Node.js LTS
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - name: Run standalone compiler tests
+        run: node --test scratch-vm/src/extensions/scratch3_uiapduino/standalone/test.mjs scratch-vm/src/extensions/scratch3_uiapduino/standalone/*.test.mjs
+
+  validate-build:
+    name: Test and build module
+    runs-on: ubuntu-latest
+    needs: windows-tests
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+      - name: Set up Node.js LTS
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+          cache-dependency-path: xcratch/package-lock.json
+      - name: Install Xcratch build dependencies
+        run: npm ci
+        working-directory: xcratch
+      - name: Run standalone compiler tests
+        run: node --test scratch-vm/src/extensions/scratch3_uiapduino/standalone/test.mjs scratch-vm/src/extensions/scratch3_uiapduino/standalone/*.test.mjs
+      - name: Build Xcratch module and publish files into docs
+        run: npm run build
+        working-directory: xcratch
+      - name: Verify Xcratch module
+        run: npm run verify:module
+        working-directory: xcratch
+      - name: Check generated public files
+        run: |
+          test -s docs/uiapduino.mjs
+          test -s docs/uiapduino.mjs.map
+      - name: Save Pages source
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: pages-source
+          path: docs/
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    name: Deploy GitHub Pages
+    runs-on: ubuntu-latest
+    needs: validate-build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Download built docs
+        uses: actions/download-artifact@v8
+        with:
+          name: pages-source
+          path: docs
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v6
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: docs
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

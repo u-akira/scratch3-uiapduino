@@ -2,10 +2,10 @@
 //
 // ビルドした .mjs を docs/ へ置く。npm run build の後に自動で走る。
 //
-// docs/ は GitHub Pages の公開元で、ここに置いたものがそのまま
+// docs/ is the content uploaded as the GitHub Pages artifact by Actions.
+// The module remains at the stable URL
 //   https://<owner>.github.io/scratch3-uiapduino/uiapduino.mjs
-// として配られる。Xcratch はこの URL をプロジェクトに書き込み、
-// 次に開くときここから読み直す。
+// which Xcratch stores in the project and loads again when it is reopened.
 //
 // ── なぜ dist/ を直接公開しないのか ──────────────────────────────────────
 // URL は公開したら二度と変えられない。dist/ を公開元にすると
@@ -13,12 +13,9 @@
 // そのディレクトリ名を永久に変えられなくなる。
 // docs/ を挟めば、中の構成をどう変えても URL は動かない。
 //
-// ── なぜ毎回コピーするのか ──────────────────────────────────────────────
-// 「ビルドしたのに公開し忘れる」を防ぐため。忘れると古いものが配られ続け、
-// しかも黙って起きる。毎回コピーしておけば docs/ は常に最後のビルドと一致し、
-// ずれていれば git status に出る。
-// 逆に、試しにビルドしただけでも docs/ は更新される。
-// 公開したくない変更はコミットしないこと。
+// Local builds copy both files to docs/ for review and compatibility. The
+// GitHub Actions workflow uploads the generated docs/ as a Pages artifact on
+// main; publishing no longer depends on manually committing generated files.
 
 import path from 'path';
 import fs from 'fs-extra';

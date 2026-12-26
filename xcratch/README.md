@@ -25,7 +25,7 @@ xcratch/
 ## 公開 URL
 
 ```
-https://tarosay.github.io/scratch3-uiapduino/uiapduino.mjs
+https://u-akira.github.io/scratch3-uiapduino/uiapduino.mjs
 ```
 
 **この URL は公開したら二度と変えられない。** Xcratch はプロジェクトにこの URL を書き込み、
@@ -100,7 +100,7 @@ Pull RequestではLinuxとWindowsの両方でstandaloneテストを実行し、X
 
 ### 初回設定
 
-GitHub repositoryの **Settings → Pages → Build and deployment → Source** を **GitHub Actions** にする。workflowはmain以外からデプロイしない。既存の公開URL `https://tarosay.github.io/scratch3-uiapduino/uiapduino.mjs` と、Wasm資材・復元BINのパスは維持する。
+GitHub repositoryの **Settings → Pages → Build and deployment → Source** を **GitHub Actions** にする。workflowはmain以外からデプロイしない。公開URLは `https://u-akira.github.io/scratch3-uiapduino/uiapduino.mjs`。Wasm資材・復元BINの相対パスは維持する。tarosay側のrepositoryとURLは更新しない。
 
 ### Actionsの確認と再実行
 

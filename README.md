@@ -10,7 +10,7 @@ Scratch 3.0 から **UIAPduino** を USB-HID (WebHID) で操作する拡張機�
 | **デスクトップ版** | インストーラを入れる | Scratch Desktop に組み込んだもの |
 
 ```
-https://tarosay.github.io/scratch3-uiapduino/uiapduino.mjs
+https://u-akira.github.io/scratch3-uiapduino/uiapduino.mjs
 ```
 
 Xcratch 版の作り方は [`xcratch/README.md`](xcratch/README.md) にあります。

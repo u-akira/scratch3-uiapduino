@@ -182,4 +182,4 @@ Scratch変数・演算・条件・動的引数を、既存のScratch runtime →
 - [x] ELF entry 0x00000000, flags 0x9 (RVC/RVE), RV32E attributes; no undefined symbols. Xcratch module build and verify passed.
 - [x] User-confirmed hardware cases: variable-driven GPIO blinking; repeat_until with variable updates, comparison and fractional wait; variable-driven NeoPixel brightness. No Phase 1.1 hardware write was performed.
 
-Issue #5 remains open; current frontend and generator enforce repeat count 0..1,000,000 and the test suite exercises the boundaries. Issue #6 remains open; current clock setup uses 24 MHz HCLK with SysTick compare 3000 and the /8 counter source (1 ms tick). Fractional wait succeeded in the user's hardware case, but no precision measurement was made. Neither issue was closed.
+Issue #5 is closed; frontend and generator enforce repeat count 0..1,000,000 and the test suite exercises the boundaries. Issue #6 is closed; current clock setup uses 24 MHz HCLK with SysTick compare 3000 and the /8 counter source (1 ms tick). Fractional wait succeeded in the user's hardware case, though no separate precision measurement was made.

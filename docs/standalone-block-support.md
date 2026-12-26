@@ -42,8 +42,8 @@ These checks confirm only the listed programs. They do not confirm arithmetic ov
 
 ### Issue status
 
-- Issue [#5](https://github.com/u-akira/scratch3-uiapduino/issues/5) remains open. Frontend and generator checks enforce repeat count 0..1,000,000, including runtime values; local tests cover boundaries. The issue was not closed.
-- Issue [#6](https://github.com/u-akira/scratch3-uiapduino/issues/6) remains open. The generated clock setup selects 24 MHz HCLK and uses SysTick compare 3000 with the /8 counter source, yielding the intended 1 ms tick. Fractional waits worked in the user's hardware case, but a full timing accuracy measurement was not done. The issue was not closed.
+- Issue [#5](https://github.com/u-akira/scratch3-uiapduino/issues/5) is closed. Frontend and generator checks enforce repeat count 0..1,000,000, including runtime values; local tests cover the boundaries.
+- Issue [#6](https://github.com/u-akira/scratch3-uiapduino/issues/6) is closed. The generated clock setup selects 24 MHz HCLK and uses SysTick compare 3000 with the /8 counter source, yielding the intended 1 ms tick. Fractional waits worked in the user's hardware case; a separate precision measurement was not done.
 
 ## UIAPduino extension blocks
 

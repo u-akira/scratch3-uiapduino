@@ -36,18 +36,25 @@ function variableFieldId(block) {
     return fieldValue(block, 'VARIABLE_ID');
 }
 
+function numericLiteral(value) {
+    const text = String(value ?? '').trim();
+    if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text)) return undefined;
+    const number = Number(text);
+    return Number.isFinite(number) && number >= -2147483648 && number <= 2147483647 ? number : undefined;
+}
+
 function literal(block) {
     if (!block) return undefined;
     if (Array.isArray(block)) {
-        if (block[0] === 4 || block[0] === 10) return Number(block[1]);
+        if (block[0] === 4 || block[0] === 10) return numericLiteral(block[1]);
         return undefined;
     }
-    if (block.opcode === 'math_number' || block.opcode === 'math_positive_number' || block.opcode === 'math_whole_number') return Number(fieldValue(block, 'NUM'));
+    if (block.opcode === 'math_number' || block.opcode === 'math_positive_number' || block.opcode === 'math_whole_number') return numericLiteral(fieldValue(block, 'NUM'));
     if (block.opcode === 'colour_picker') return String(fieldValue(block, 'COLOUR') ?? fieldValue(block, 'COLOR') ?? '');
-    if (block.opcode === 'text') return String(fieldValue(block, 'TEXT') ?? '');
+    if (block.opcode === 'text') return numericLiteral(fieldValue(block, 'TEXT'));
     if (block.opcode?.startsWith(`${extensionPrefix}menu_`)) {
         const fields = Object.values(block.fields || {}).map(field => Array.isArray(field) ? field[0] : field?.value);
-        if (fields.length === 1) return Number(fields[0]);
+        if (fields.length === 1) return numericLiteral(fields[0]);
     }
     return undefined;
 }
@@ -55,15 +62,13 @@ function literal(block) {
 function expression(blocks, block, variables = new Map(), depth = 0) {
     if (depth > 64) return undefined;
     if (block === true || block === false) return booleanExpression(block, '(inline)');
+    if (Array.isArray(block) && block[0] === 10) {
+        const value = numericLiteral(block[1]);
+        return value === undefined ? undefined : numberExpression(value, '(inline-text-number)');
+    }
     if (!Array.isArray(block) && block?.opcode === 'text') {
-        const text = String(fieldValue(block, 'TEXT') ?? '').trim();
-        // Scratch numeric inputs can contain a text shadow. Accept only a
-        // complete decimal numeric token; arbitrary text must remain a type error.
-        if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text)) {
-            const numeric = Number(text);
-            if (Number.isFinite(numeric)) return numberExpression(numeric, block.id || '(text-number)');
-        }
-        return undefined;
+        const numeric = numericLiteral(fieldValue(block, 'TEXT'));
+        return numeric === undefined ? undefined : numberExpression(numeric, block.id || '(text-number)');
     }
     // Scratch project input arrays can carry a variable reporter directly as
     // [12, displayName, variableId], without a separately addressable block.
@@ -343,36 +348,40 @@ function parseStatement(block, input, target, errors, variableMap = new Map(), b
         return {type: block.opcode === 'data_setvariableto' ? 'setVariable' : 'changeVariable', variableId: id, value, sourceBlockId: block.id};
     }
     const opcode = block.opcode?.startsWith(extensionPrefix) ? block.opcode.slice(extensionPrefix.length) : block.opcode;
+    const numeric = name => {
+        const raw = input(name);
+        const parsed = literal(raw);
+        if (typeof parsed === 'number') return parsed;
+        return expression(blocks, raw, variableMap);
+    };
     if (standaloneExtensionOpcodes.has(opcode) && opcode !== 'pinMode' && opcode !== 'digitalWrite') {
         const fail = reason => { errors.push(issue(block, target, reason)); return null; };
         if (opcode === 'neoBegin') {
-            const count = literal(input('COUNT'));
-            const brightness = literal(input('BRIGHTNESS'));
+            const count = numeric('COUNT');
+            const brightness = numeric('BRIGHTNESS');
             if (!Number.isInteger(count) || count < 1 || count > 64) return fail('NeoPixel数は1〜64の整数リテラルにしてください。');
             if (!Number.isInteger(brightness) || brightness < 0 || brightness > 100) return fail('NeoPixel明るさは0〜100の整数リテラルにしてください。');
             return {type: 'neoBegin', count, brightness, sourceBlockId: block.id};
         }
         if (opcode === 'neoBrightness') {
-            const raw = input('BRIGHTNESS');
-            const brightness = literal(raw) ?? expression(blocks, raw, variableMap);
+            const brightness = numeric('BRIGHTNESS');
             if (!(typeof brightness === 'number' || brightness?.valueType === 'number')) return fail('NeoPixel brightness requires a numeric expression.');
             return {type: 'neoBrightness', brightness: typeof brightness === 'number' ? Math.min(100, Math.max(0, Math.round(brightness))) : brightness, sourceBlockId: block.id};
         }
         if (opcode === 'neoSetColor') {
-            const rawIndex = input('INDEX'); const parsedIndex = literal(rawIndex) ?? expression(blocks, rawIndex, variableMap);
+            const parsedIndex = numeric('INDEX');
             const index = typeof parsedIndex === 'number' ? Math.round(parsedIndex) : parsedIndex;
             const rawColor = input('COLOR'); const color = literal(rawColor);
             const match = typeof color === 'string' && /^#?([0-9a-f]{6})$/i.exec(color.trim());
             const colorValue = match ? undefined : expression(blocks, rawColor, variableMap);
             if (!(typeof index === 'number' || index?.valueType === 'number')) return fail('NeoPixel index requires a numeric expression.');
-            if (typeof index === 'number' && (!Number.isInteger(index) || index < 1 || index > 64)) return {type: 'neoSetColor', index: -1, rgb: [0, 0, 0], sourceBlockId: block.id};
             if (!match && colorValue?.valueType !== 'color') return fail('NeoPixel color must be a literal color or neoGetColor reporter.');
+            if (typeof index === 'number' && (!Number.isInteger(index) || index < 1 || index > 64)) return {type: 'neoSetColor', index: -1, rgb: [0, 0, 0], sourceBlockId: block.id};
             if (!match) return {type: 'neoSetColor', index: typeof index === 'number' ? index - 1 : index, color: colorValue, sourceBlockId: block.id};
             const hex = match[1];
             return {type: 'neoSetColor', index: typeof index === 'number' ? index - 1 : index, rgb: [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)], sourceBlockId: block.id};
         }
         if (opcode === 'neoSetRgb') {
-            const numeric = key => { const raw = input(key); return literal(raw) ?? expression(blocks, raw, variableMap); };
             const index = numeric('INDEX');
             const rgb = ['R', 'G', 'B'].map(numeric);
             if (!(typeof index === 'number' || index?.valueType === 'number')) return fail('NeoPixel INDEX requires a numeric expression.');
@@ -388,14 +397,12 @@ function parseStatement(block, input, target, errors, variableMap = new Map(), b
             return {type: 'neoSeen', order, sourceBlockId: block.id};
         }
         if (opcode === 'neoSetHsv') {
-            const numeric = key => { const raw = input(key); return literal(raw) ?? expression(blocks, raw, variableMap); };
             const index = numeric('INDEX');
             const hsv = ['H', 'S', 'V'].map(numeric);
             if (!(typeof index === 'number' || index?.valueType === 'number') || hsv.some(value => !(typeof value === 'number' || value?.valueType === 'number'))) return fail('NeoPixel INDEX/H/S/V require numeric expressions.');
             return {type: 'neoSetHsv', index: typeof index === 'number' ? Math.round(index) : index, hsv: hsv.map((value, i) => typeof value === 'number' ? (i === 0 ? ((Math.round(value) % 100) + 100) % 100 : Math.min(100, Math.max(0, Math.round(value)))) : value), sourceBlockId: block.id};
         }
         if (opcode === 'neoSetRange') {
-            const numeric = key => { const raw = input(key); return literal(raw) ?? expression(blocks, raw, variableMap); };
             const index = numeric('INDEX'); const count = numeric('COUNT');
             const rawColor = input('COLOR'); const color = literal(rawColor);
             const match = typeof color === 'string' && /^#?([0-9a-f]{6})$/i.exec(color.trim());
@@ -407,8 +414,7 @@ function parseStatement(block, input, target, errors, variableMap = new Map(), b
             const hex = match[1]; return {type: 'neoSetRange', ...values, rgb: [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)]};
         }
         if (opcode === 'neoDim') {
-            const raw = input('PERCENT');
-            const percent = literal(raw) ?? expression(blocks, raw, variableMap);
+            const percent = numeric('PERCENT');
             if (!(typeof percent === 'number' || percent?.valueType === 'number')) return fail('NeoPixel PERCENT requires a numeric expression.');
             return {type: 'neoDim', percent: typeof percent === 'number' ? Math.min(100, Math.max(0, Math.round(percent))) : percent, sourceBlockId: block.id};
         }
@@ -423,7 +429,7 @@ function parseStatement(block, input, target, errors, variableMap = new Map(), b
         if (opcode === 'neoShow' || opcode === 'neoClear') return {type: opcode, sourceBlockId: block.id};
         const key = opcode === 'neoRainbow' ? 'OFFSET' : 'STEP';
         const raw = input(key);
-        const value = literal(raw) ?? expression(blocks, raw, variableMap);
+        const value = numeric(key);
         if (!(typeof value === 'number' || value?.valueType === 'number')) return fail(`NeoPixel ${key} requires a numeric expression.`);
         const normalized = opcode === 'neoRainbow' && typeof value === 'number' ? ((Math.round(value * 1536 / 100) % 1536) + 1536) % 1536 : (opcode === 'neoShift' && typeof value === 'number' ? Math.round(value) : value);
         return {type: opcode, [opcode === 'neoRainbow' ? 'offset' : 'step']: normalized, sourceBlockId: block.id};

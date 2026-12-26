@@ -665,12 +665,85 @@ test('P2-1 supports dynamic RGB, range and destructive dim with safe rounding an
     assert.match(code, /neo_pixels\[i\]=neo_div_u32\(neo_mul_u32\(\(u32\)neo_pixels\[i\],100u-p\)\+50u,100u\)/);
 });
 
+test('P2.1 fails closed on malformed NeoPixel reporters even when the LED index is out of range', () => {
+    const invalidColor = {name: 'Sprite1', blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'set', {}, {}, true),
+        set: block('set', 'uiapduino_neoSetColor', null, {INDEX: [4, '0'], COLOR: [1, 'random']}),
+        random: block('random', 'operator_random', null, {FROM: [4, '1'], TO: [4, '10']})
+    }};
+    const rejected = scratchToIR([invalidColor]);
+    assert.ok(rejected.errors.some(error => error.blockId === 'set'));
+    const validNoop = {name: 'Sprite1', blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'set', {}, {}, true),
+        set: block('set', 'uiapduino_neoSetColor', null, {INDEX: [4, '0'], COLOR: [1, 'color']}),
+        color: block('color', 'colour_picker', null, {}, {COLOUR: ['#123456', null]})
+    }};
+    const accepted = scratchToIR([validNoop]);
+    assert.deepEqual(accepted.errors, []);
+    assert.equal(accepted.ir.scripts[0].body[0].index, -1);
+});
+
+test('P2.1 rejects malformed numeric inputs across RGB, range, HSV, dim, and color reporter index', () => {
+    const cases = [
+        ['uiapduino_neoSetRgb', {INDEX: [4, '1'], R: [1, 'bad-number'], G: [4, '0'], B: [4, '0']}, { 'bad-number': block('bad-number', 'math_number', null, {}, {NUM: ['Infinity', null]}) }],
+        ['uiapduino_neoSetRange', {INDEX: [4, '1'], COUNT: [10, 'NaN'], COLOR: [1, 'color']}, {color: block('color', 'colour_picker', null, {}, {COLOUR: ['#123456', null]})}],
+        ['uiapduino_neoSetRange', {INDEX: [4, '1'], COUNT: [4, '2'], COLOR: [1, 'random']}, {random: block('random', 'operator_random', null, {FROM: [4, '1'], TO: [4, '10']})}],
+        ['uiapduino_neoSetHsv', {INDEX: [4, '1'], H: [10, '-Infinity'], S: [4, '100'], V: [4, '100']}, {}],
+        ['uiapduino_neoSetHsv', {INDEX: [4, '1'], H: [1, 'random'], S: [4, '100'], V: [4, '100']}, {random: block('random', 'operator_random', null, {FROM: [4, '1'], TO: [4, '10']})}],
+        ['uiapduino_neoDim', {PERCENT: [10, '']}, {}],
+        ['uiapduino_neoDim', {PERCENT: [1, 'random']}, {random: block('random', 'operator_random', null, {FROM: [4, '1'], TO: [4, '10']})}],
+        ['uiapduino_neoSetColor', {INDEX: [4, '1'], COLOR: [1, 'color']}, {color: block('color', 'uiapduino_neoGetColor', null, {INDEX: [1, 'random']}), random: block('random', 'operator_random', null, {FROM: [4, '1'], TO: [4, '10']})}],
+        ['uiapduino_neoSetColor', {INDEX: [4, '0'], COLOR: [1, 'random']}, {random: block('random', 'operator_random', null, {FROM: [4, '1'], TO: [4, '10']})}]
+    ];
+    for (const [opcode, inputs, extra] of cases) {
+        const id = `candidate-${opcode}`;
+        const target = {name: 'Sprite1', blocks: {flag: block('flag', 'event_whenflagclicked', id, {}, {}, true), [id]: block(id, opcode, null, inputs), ...extra}};
+        const {errors} = scratchToIR([target]);
+        assert.ok(errors.some(error => error.blockId === id), `${opcode} should reject malformed input`);
+    }
+});
+
+test('P2.1 gives numeric and text shadows the same strict parse and keeps literal rounding distinct from expression types', () => {
+    const target = {name: 'Sprite1', blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'rgb', {}, {}, true),
+        rgb: block('rgb', 'uiapduino_neoSetRgb', null, {INDEX: [4, '1'], R: [1, 'text-42'], G: [10, '42'], B: [4, '42.5']}),
+        'text-42': block('text-42', 'text', null, {}, {TEXT: ['42', null]})
+    }};
+    const {ir, errors} = scratchToIR([target]);
+    assert.deepEqual(errors, []);
+    assert.equal(ir.scripts[0].body[0].rgb[0], 42);
+    assert.equal(ir.scripts[0].body[0].rgb[1], 42);
+    assert.equal(ir.scripts[0].body[0].rgb[2], 43);
+
+    target.variables = {numericName: {id: 'numericName', name: '42', type: '', value: 7}};
+    target.blocks.rgb.inputs.R = [12, '42', 'numericName'];
+    const numericNamedVariable = scratchToIR([target]);
+    assert.deepEqual(numericNamedVariable.errors, []);
+    assert.equal(numericNamedVariable.ir.scripts[0].body[0].rgb[0].type, 'variable');
+
+    for (const value of ['NaN', 'Infinity', '-Infinity', '2147483648', '']) {
+        target.blocks.rgb.inputs.R = [10, value];
+        assert.ok(scratchToIR([target]).errors.some(error => error.blockId === 'rgb'), `reject ${JSON.stringify(value)}`);
+    }
+
+    target.blocks.rgb.inputs.R = [4, '1'];
+    target.blocks.rgb.inputs.G = [4, '1.5'];
+    target.blocks.rgb.inputs.B = [4, '2'];
+    target.blocks['fractional-sum'] = block('fractional-sum', 'operator_add', null, {NUM1: [4, '1.5'], NUM2: [4, '2']});
+    target.blocks.rgb.inputs.G = [1, 'fractional-sum'];
+    const expressionIR = scratchToIR([target]);
+    assert.deepEqual(expressionIR.errors, []);
+    assert.throws(() => generateC(expressionIR.ir), /invalid Phase 1 signed 32-bit numeric literal/);
+});
+
 test('NeoPixel scales a separate copy before sending without changing original RGB', () => {
  const code=generateC({version:1,scripts:[{event:'greenFlag',body:[{type:'neoBegin',count:64,brightness:10},{type:'neoBrightness',brightness:100}]}]});
- const show=code.slice(code.indexOf('static void neo_show(void)\n{'),code.indexOf('static void neo_fill(u32 r, u32 g, u32 b)\n{'));
+ const show=code.slice(code.indexOf('static void neo_show(void)\n{'),code.indexOf('static void neo_prepare_scaled(void)\n{'));
+ const prepare=code.slice(code.indexOf('static void neo_prepare_scaled(void)\n{'),code.indexOf('static void neo_fill(u32 r, u32 g, u32 b)\n{'));
  const wire=show.slice(show.indexOf('/* hand low SPI stream to PC6 */'));
- assert.match(show,/neo_scaled_grb\[i\*3u\]=neo_scale8/);
- assert.ok(show.indexOf('neo_scale8')<show.indexOf('csrrci'));
+ assert.match(prepare,/neo_scaled_grb\[i\*3u\]=neo_scale8/);
+ assert.match(show,/neo_prepare_scaled\(\)/);
+ assert.ok(show.indexOf('neo_prepare_scaled')<show.indexOf('csrrci'));
  assert.doesNotMatch(wire,/neo_scale8|neo_pair|neo_send_byte|neo_pixels/);
  assert.match(wire,/SPI1_DATAR=neo_enc2/);
  assert.match(code,/neo_scaled_grb\[64u \* 3u\]/);

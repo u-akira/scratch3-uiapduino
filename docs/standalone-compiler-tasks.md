@@ -32,6 +32,8 @@ Phase 1、Phase 1.1、Phase 2のコードとローカル検証が完了。以下
 - `uiapduino_neoBatch`
 - `uiapduino_neoGetColor`
 
-Node.jsテストは65/65成功（スキップなし）。ホストC実行で論理色バッファ、減衰、範囲境界、色コピー、バッチ送信回数、整数HSV変換を確認。統合WasmはRV32EC/ILP32E、entry `0x00000000`、ELF flags `0x9`、BIN 2,408 bytes、静的RAM 404 bytes。512-byte stack予約込み916 bytes。NeoPixel未使用時はBIN 348 bytes、`.bss` 0 bytes。いずれもFlash 16 KiB/RAM 2 KiB以内で、未解決シンボルなし。
+Node.jsテストは68/68成功（スキップなし）。ホストC実行で論理色バッファ、6色順×明るさ100/50/0%、減衰、範囲境界、色コピー、バッチ送信回数、整数HSV変換を確認。統合WasmはRV32EC/ILP32E、entry `0x00000000`、ELF flags `0x9`、BIN 2,408 bytes、静的RAM 404 bytes。512-byte stack予約込み916 bytes。NeoPixel未使用時はBIN 348 bytes、`.bss` 0 bytes。いずれもFlash 16 KiB/RAM 2 KiB以内で、未解決シンボルなし。
+
+数値入力は空文字、非数値、NaN/Infinity、符号付き32-bit範囲外を拒否する。textブロックとinline textは数値shadowと同じ完全一致パーサーを使う。範囲外INDEXのno-opでも色入力の検証を省略しない。
 
 Xcratchは`npm ci`、`npm run build:module`、`npm run verify:module`成功。Phase 2の色・HSV・色順・バッチ・色取得は実機未確認。再確認手順は[`standalone-compiler-phase2-hardware-test.md`](standalone-compiler-phase2-hardware-test.md)。

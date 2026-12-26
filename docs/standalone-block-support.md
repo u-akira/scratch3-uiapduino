@@ -45,46 +45,32 @@ These checks confirm only the listed programs. They do not confirm arithmetic ov
 - Issue [#5](https://github.com/u-akira/scratch3-uiapduino/issues/5) is closed. Frontend and generator checks enforce repeat count 0..1,000,000, including runtime values; local tests cover the boundaries.
 - Issue [#6](https://github.com/u-akira/scratch3-uiapduino/issues/6) is closed. The generated clock setup selects 24 MHz HCLK and uses SysTick compare 3000 with the /8 counter source, yielding the intended 1 ms tick. Fractional waits worked in the user's hardware case; a separate precision measurement was not done.
 
-## UIAPduino extension blocks
-
-| Opcode | Support | Limits / runtime behavior |
-|---|---|---|
-| `uiapduino_pinMode` | Restricted | D2 output only. |
-| `uiapduino_digitalWrite` | Yes | D2 only. Numeric VALUE zero writes LOW; nonzero writes HIGH. |
-| `uiapduino_neoBegin` | Restricted | COUNT must be a literal 1..64. BRIGHTNESS must be a literal; rounded and clamped to 0..100. |
-| `uiapduino_neoBrightness` | Yes | Dynamic numeric value; rounded and clamped to 0..100. |
-| `uiapduino_neoSetColor` | Yes | COLOR must be a literal. INDEX is Scratch 1-based, rounded, then checked against configured LED count. Out of range is a no-op. |
-| `uiapduino_neoFill` | Yes | Literal color only. |
-| `uiapduino_neoShow` / `uiapduino_neoClear` | Yes | No arguments. |
-| `uiapduino_neoRainbow` | Yes | Dynamic integer OFFSET wraps by 100 before mapping to the driver's 1536-step phase. |
-| `uiapduino_neoShift` | Yes | Dynamic integer STEP; existing driver wraps by configured LED count. |
-
-NeoPixel SPI waveform generation remains in `neopixel-driver.mjs`. Brightness scaling happens before transmission and the send loop only emits the encoded buffer.
-
 ## Runtime faults and memory
 
 Arithmetic overflow, invalid integer division, negative/out-of-range dynamic repeat and dynamic wait call `uiap_runtime_fault`, which halts in a tight loop. The startup reset-to-bootloader configuration is set before the Scratch program begins. No interrupt or boot register is changed by the fault handler; the V1.4 physical reset/recovery route remains available by design. This reset behavior was not physically tested for this Phase 1 candidate.
 
 Combined local Wasm validation fixture: `.text` 1,872 bytes, `.data` 4 bytes, `.bss` 392 bytes, 512-byte stack reservation, BIN 1,876 bytes. NeoPixel-free representative: `.text` 392 bytes, `.data` 0, `.bss` 0 after linker garbage collection.
-## Phase 2 NeoPixel support (supersedes the earlier extension table)
+## UIAPduino extension block support (Phase 2)
 
 | Opcode | Support | Limits / behavior |
 |---|---|---|
+| `uiapduino_pinMode` | Restricted | D2 output only. |
+| `uiapduino_digitalWrite` | Yes | D2 only. Numeric VALUE zero writes LOW; nonzero writes HIGH. |
 | `uiapduino_neoBegin` | Restricted | LED count remains a literal 1..64; brightness is a literal 0..100. Clears logical RGB and sends a black frame on start. Color-order selection is retained across begin, matching the normal runtime. |
 | `uiapduino_neoBrightness` | Yes | Numeric integer expressions; clamps to 0..100 and changes only the transmit scale. The logical RGB buffer is unchanged. |
-| `uiapduino_neoSetColor` | Yes | One-based index accepts numeric expressions. Literal color or `neoGetColor` reporter. Configured-range misses are no-ops. |
+| `uiapduino_neoSetColor` | Yes | One-based index accepts numeric expressions. COLOR is validated as a literal or `neoGetColor` reporter before an out-of-range index becomes a no-op. |
 | `uiapduino_neoSetRgb` | Yes | Dynamic index and RGB numeric expressions. RGB rounds literal values and clamps all channels to 0..255; index is one-based and out-of-range is a no-op. |
 | `uiapduino_neoSetHsv` | Yes | Dynamic index/H/S/V numeric expressions. Integer H wraps modulo 100; S and V clamp to 0..100. RGB output is within one channel value of normal runtime results across integer H/S/V input values. |
-| `uiapduino_neoSetRange` | Yes | Dynamic one-based INDEX and COUNT. Negative count is a no-op; range clamps to the configured LED count without adding INDEX+COUNT. Literal color or `neoGetColor` reporter. |
+| `uiapduino_neoSetRange` | Yes | Dynamic one-based INDEX and COUNT. Negative count is a no-op; range clamps to the configured LED count without adding INDEX+COUNT. COLOR is a literal or `neoGetColor` reporter. |
 | `uiapduino_neoDim` | Yes | Dynamic numeric integer percent, clamped to 0..100. Destructively scales the stored RGB bytes with nearest-integer rounding; differs from non-destructive brightness. |
 | `uiapduino_neoSeen` | Restricted | Two fixed distinct R/G/B menu values select one of six channel permutations. Dynamic text is diagnosed. Logical RGB bytes are kept in original order and only the pre-send buffer is permuted. Default remains GRB. |
 | `uiapduino_neoBatch` | Yes | C-shaped block. Suppresses automatic frames inside nested batches and sends once when the outer batch ends. Explicit `neoShow` still transmits immediately. A `neoBegin` nested anywhere inside a batch is rejected. |
 | `uiapduino_neoGetColor` | Restricted | Returns an abstract `color` value from the logical RGB buffer. Out-of-range returns black. Accepted only by `neoSetColor`, `neoSetRange`, and `neoFill`; no color variables, string operations, or numeric conversions. |
-| `uiapduino_neoFill` | Yes | Literal color or `neoGetColor` reporter. |
+| `uiapduino_neoFill` | Yes | COLOR is a literal or `neoGetColor` reporter. |
 | `uiapduino_neoShow` / `uiapduino_neoClear` | Yes | Explicit show always sends; clear updates the logical RGB buffer and uses normal auto-show/batch behavior. |
 | `uiapduino_neoRainbow` / `uiapduino_neoShift` | Yes | Existing offset and signed shift semantics retained. Both participate in batch auto-show suppression. |
 
-Expression IR remains abstract: general numeric inputs lower to the existing checked signed 32-bit backend, and color is an IR-only value type lowered to a packed 24-bit RGB value. General numeric expressions therefore remain integer-only. The HSV host comparison covered all 1,020,100 integer H/S/V combinations (H 0..99, S/V 0..100) with maximum channel delta 1 versus the regular runtime formula.
+Expression IR remains abstract: general numeric inputs lower to the existing checked signed 32-bit backend, and color is an IR-only value type lowered to a packed 24-bit RGB value. General numeric expressions therefore remain integer-only. Numeric literal fields, numeric text blocks, and inline Scratch text inputs use the same complete decimal-token parser; empty strings, non-finite values, and values outside signed 32-bit range are rejected. Fractional literal values used by RGB/HSV/percent-style inputs are rounded at that input boundary; fractional arithmetic expressions fail IR validation rather than being silently truncated. The HSV host comparison covered all 1,020,100 integer H/S/V combinations (H 0..99, S/V 0..100) with maximum channel delta 1 versus the regular runtime formula.
 
 The NeoPixel sender keeps its existing 24 MHz clock, 6 MHz SPI, PC6 output, 16-bit sends, encoding table, and interrupt handling. HSV conversion, color ordering, and brightness scaling happen before IRQ masking. The SPI byte emission loop is unchanged.
 

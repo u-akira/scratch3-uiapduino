@@ -41,8 +41,16 @@ UIAPduino Pro Micro CH32V003 V1.4向け単独動作コンパイラに、Phase 1�
 - neoBeginで論理バッファを消去し、開始時に黒フレームを送信する。明るさ、自動表示、1始まりLED番号、虹色、正負のシフト動作を維持し、各変更処理をバッチ対応の自動表示経路へ統一した。
 - 統合Wasm ELF/BIN：RV32EC/ILP32E、entry `0x00000000`、ELF flags `0x9`（RVC/RVE）、`.text` 2,408 bytes、`.data` 0、`.bss` 404 bytes、BIN 2,408 bytes。512-byteスタック予約を加えたRAMは916 bytes。`__mulsi3`を含む未解決コンパイラ補助関数なし。
 - NeoPixelを使わないWasm：`.text` 348 bytes、`.data` 0、`.bss` 0、BIN 348 bytes。リンク時GCでドライバとバッファが除去されることを確認。
-- 最終Node.jsテスト65/65。Xcratchの`npm run build:module`と`npm run verify:module`が成功。
+- Phase 2の当初Node.jsテスト65/65に対し、P2.1レビュー回帰テスト3件を追加。最新Node.jsテスト68/68（スキップなし）。Xcratchの`npm run build:module`と`npm run verify:module`が成功。
 - SPI送信ループは変更していない。Phase 2の実機書き込み・実機検証は行っていない。
+
+## P2.1レビュー修正
+
+- 範囲外の`neoSetColor` INDEXをno-opへ変換する前にCOLORを検証。RGB、範囲、HSV、減衰、色レポーターでも未対応レポーター、空値、NaN/Infinity、符号付き32-bit範囲外を拒否する。
+- 数値リテラル、数値textブロック、inline text shadowで同じ完全一致の10進数パーサーを利用する。有限の符号付き32-bit範囲のみ受理。許可された小数リテラルは該当引数で丸め、小数を含む演算式はIR検証で拒否する。
+- 色順変換と明るさスケーリングを`neo_prepare_scaled()`へ分離。ホストCで6色順×明るさ100/50/0%、論理RGB保持、`neoBegin`後の色順維持を送信前バッファで確認。IRQマスク中のSPI送信処理は不変。
+- 同一の統合Wasm fixtureを再生成し、BIN 2,408 bytes、`.bss` 404 bytes、512-byte stack込み916 bytes。NeoPixel未使用BIN 348 bytes、`.bss` 0。メモリ値はP2基準と同じ。
+- 実機確認手順のHSV最終表示を色相0へ明示し、neoBatch内に待機を挟んで段階表示を見分けられるよう更新。Phase 2は引き続き実機未確認。
 
 ## 今後の実機確認
 

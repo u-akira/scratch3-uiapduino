@@ -691,7 +691,7 @@ test('P2-2 compiles integer HSV inputs with Scratch wrap and clamp semantics', (
     assert.equal(ir.scripts[0].body[1].hsv[0].type, 'variable');
     const code = generateC(ir);
     assert.match(code, /neo_set_hsv\(1, v_[A-Za-z0-9_]+, 100, 100\);/);
-    assert.match(code, /hue=\(u32\)\(\(\(h%100\)\+100\)%100\)/);
+    assert.match(code, /hue=neo_wrap_hue\(h\)/);
     assert.match(code, /neo_hsv_component\(vv,10000u-neo_mul_u32\(f,ss\),1000000u\)/);
     assert.match(code, /neo_mul_u32/);
 });

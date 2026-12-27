@@ -105,3 +105,21 @@ Host C execution checks multiplication overflow in either order, including INT32
 Local Phase 1.1 Wasm fixtures used RV32EC/ILP32E with entry 0x00000000, ELF flags 0x9 (RVC/RVE), and no undefined symbols. GPIO-only output measured .text 432, .data 4, .bss 0, BIN 436 bytes. The NeoPixel fixture measured .text 1,224, .data 4, .bss 392, BIN 1,228 bytes. With a 512-byte stack reserve the RAM totals are 516 and 908 bytes, both within the 2 KiB limit. These fixtures differ from the earlier combined integration fixture, so the raw size figures are not a same-program before/after comparison.
 
 The user confirmed three earlier hardware cases: variable-driven GPIO blinking; repeat_until with variable updates, comparison and fractional wait; and variable-driven NeoPixel brightness. Other arithmetic boundaries, runtime fault recovery, and dynamic NeoPixel color/index combinations remain unverified on hardware.
+
+## Phase 2 NeoPixel IR and behavior
+
+IR v2 now includes an abstract `color` value for `neoGetColor`. Its C lowering is a 24-bit packed RGB value, but the IR does not expose that representation. A color reporter is accepted only as the color input to `neoSetColor`, `neoSetRange`, or `neoFill`. It reads the logical, pre-brightness RGB buffer; invalid indexes return packed black. Color values cannot be assigned to variables or used in general numeric/string expressions.
+
+Dynamic RGB, HSV, range, dim, and index inputs reuse Expression IR. The numeric backend still uses checked signed 32-bit integer operations. HSV is implemented with bounded integer products and a shift/add multiplier so RV32EC does not need `__mulsi3`; all integer H/S/V combinations were checked against the regular runtime's floating-point HSV formula, with a maximum per-channel error of 1. This is a host comparison, not a board measurement.
+
+Batch state uses a depth counter and dirty flag. Mutating operations mark the logical buffer dirty and call auto-show. Auto-show sends only when batch depth is zero; explicit show always transmits. The outermost batch exit sends one frame if dirty. `neoBegin` inside a batch is rejected because begin resets batch state and sends the startup black frame. NeoPixel begin now sends black after initializing the device, matching the normal runtime. The selected channel order persists across begin, matching the normal runtime.
+
+The existing static logical RGB buffer and scaled transmit buffer remain the only full LED buffers. The pre-send loop applies color order and brightness before IRQ masking. The SPI emission loop and its timing remain unchanged. P2 integrated Wasm output measured `.text` 2,408, `.data` 0, `.bss` 404 bytes; the 512-byte stack reservation produces 916 bytes of RAM. An empty no-NeoPixel program measured `.text` 348, `.data` 0, `.bss` 0. RV32EC/ILP32E, entry address 0x00000000, RVC/RVE flags, and successful link were confirmed. Phase 2 color order, batch timing, and startup black frame still need physical-board confirmation.
+
+### P2.1 review fixes
+
+範囲外の固定INDEXを`neoSetColor`のno-opへ下げる前に、COLORのExpression IRを完全検証する。IR v1の`neoSetColor`、`neoSetRange`、`neoFill`もRGB配列が3要素の整数0..255であることをC生成前に検証する。数値入力と色リテラルはパーサーを分離し、従来の固定HEX色textを維持する。
+
+Numeric input parsing now uses the same full decimal-token check for numeric shadows, numeric text blocks, and inline text. Empty text, nonnumeric strings, non-finite values, and values outside signed 32-bit range are rejected before rounding, clamping, or modulo normalization. Fractional literal inputs may be rounded where the block defines that behavior; fractional arithmetic expressions remain invalid under the Phase 1 integer model. `neoSetColor` validates its color before converting an out-of-range literal index to a no-op.
+
+`neo_prepare_scaled()` performs channel permutation and brightness scaling before IRQ masking. Host C tests inspect the prepared buffer for all six color orders at 100%, 50%, and 0%, check that logical RGB remains unchanged, and verify order persistence through `neoBegin`. The IRQ-masked SPI emission section is unchanged. The same integrated Wasm fixture remains 2,408 bytes with 404 bytes of static RAM and 512 bytes reserved for stack; the no-NeoPixel fixture remains 348 bytes with zero BSS.

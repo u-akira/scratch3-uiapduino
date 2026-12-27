@@ -3,7 +3,7 @@
 // extension-specific checkmark here.
 export const standaloneExtensionOpcodes = Object.freeze(new Set([
     'pinMode', 'digitalWrite',
-    'neoBegin', 'neoBrightness', 'neoSetColor', 'neoFill',
+    'neoBegin', 'neoBrightness', 'neoSetColor', 'neoSetRgb', 'neoSetRange', 'neoDim', 'neoSetHsv', 'neoSeen', 'neoBatch', 'neoGetColor', 'neoFill',
     'neoShow', 'neoClear', 'neoRainbow', 'neoShift'
 ]));
 
@@ -12,8 +12,15 @@ export const standaloneExtensionConstraints = Object.freeze({
     digitalWrite: 'D2 only; numeric VALUE, zero is LOW and nonzero is HIGH',
     neoBegin: 'COUNT is a literal from 1 to 64; BRIGHTNESS is a literal clamped to 0..100',
     neoBrightness: 'numeric expression, rounded and clamped to 0..100',
-    neoSetColor: 'INDEX is Scratch 1-based; out of configured range is a no-op; COLOR is literal',
-    neoFill: 'COLOR is literal',
+    neoSetColor: 'numeric INDEX is Scratch 1-based; out of configured range is a no-op after COLOR is validated; COLOR is literal or neoGetColor',
+    neoSetRgb: 'numeric INDEX/R/G/B expressions; INDEX is Scratch 1-based, RGB rounds and clamps to 0..255',
+    neoSetRange: 'numeric INDEX/COUNT expressions; INDEX is Scratch 1-based; COUNT rounds and clamps below zero to zero; range clamps to configured LED count; COLOR is literal or neoGetColor',
+    neoSetHsv: 'numeric INDEX/H/S/V expressions; INDEX is Scratch 1-based; H wraps 0..100; S/V clamp 0..100; integer input only; RGB output differs from runtime floating-point result by at most one channel value',
+    neoSeen: 'fixed R/G/B menu selections only; selects one of six output channel orders without changing logical RGB values; default GRB',
+    neoBatch: 'C-block; suppresses automatic SHOW while nested body executes and flushes once at outermost exit; explicit neoShow still transmits',
+    neoGetColor: 'color-valued reporter; returns logical RGB buffer as abstract color; out-of-range INDEX returns black; usable only by neoSetColor/neoSetRange/neoFill',
+    neoDim: 'numeric PERCENT expression, rounded and clamped to 0..100; destructively scales stored RGB with Math.round',
+    neoFill: 'COLOR is literal or neoGetColor reporter',
     neoShow: 'no arguments',
     neoClear: 'no arguments',
     neoRainbow: 'numeric OFFSET wraps every 100 units',

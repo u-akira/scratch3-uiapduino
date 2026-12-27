@@ -1,5 +1,7 @@
 # 単独動作コンパイラ実装タスク
 
+> 2026-12-26時点の現行状況を末尾に記録。以前の初期実装表は履歴として残す。
+
 | 項目 | 状態 | 証拠・残作業 |
 |---|---|---|
 | 実opcode・入力と既存フラッシャAPIの確認 | 完了 | `scratch3_uiapduino/index.js`, `rv003usbFlasher.js` |
@@ -17,3 +19,21 @@
 | ライセンス済み資材の公開 | 保留 | 上流ライセンス・再配布条件確認が必要 |
 | V1.4リセットボタンでシームレス書き込み | 既存generatorで実機確認済み | PD4 LOW、BOOT_MODE設定とリセット handoff。待機定数1000でScratchの1秒待ちを約1秒に調整済み |
 | NeoPixel | 未実装 | 実物がないため実機検証しない |
+
+## 現行状況（2026-12-26）
+
+Phase 1、Phase 1.1、Phase 2のコードとローカル検証が完了。以下のNeoPixel 7 opcodeを追加済み。
+
+- `uiapduino_neoSetRgb`
+- `uiapduino_neoSetRange`
+- `uiapduino_neoDim`
+- `uiapduino_neoSetHsv`
+- `uiapduino_neoSeen`
+- `uiapduino_neoBatch`
+- `uiapduino_neoGetColor`
+
+Node.jsテストは71/71成功（スキップなし）。ホストC実行で論理色バッファ、6色順×明るさ100/50/0%、減衰、範囲境界、色コピー、バッチ送信回数、整数HSV変換を確認。統合WasmはRV32EC/ILP32E、entry `0x00000000`、ELF flags `0x9`、BIN 2,408 bytes、静的RAM 404 bytes。512-byte stack予約込み916 bytes。NeoPixel未使用時はBIN 348 bytes、`.bss` 0 bytes。いずれもFlash 16 KiB/RAM 2 KiB以内で、未解決シンボルなし。
+
+数値入力は空文字、非数値、NaN/Infinity、符号付き32-bit範囲外を拒否する。textブロックとinline textは数値shadowと同じ完全一致パーサーを使う。範囲外INDEXのno-opでも色入力の検証を省略しない。
+
+Xcratchは`npm ci`、`npm run build:module`、`npm run verify:module`成功。Phase 2の色・HSV・色順・バッチ・色取得は実機未確認。再確認手順は[`standalone-compiler-phase2-hardware-test.md`](standalone-compiler-phase2-hardware-test.md)。

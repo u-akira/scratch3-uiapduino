@@ -1,5 +1,7 @@
 import {generateNeoPixelDriverC} from './neopixel-driver.mjs';
 import {checkedArithmeticC, expressionIrVersion, lowerExpressionToC, validateProgramIR} from './expression.mjs';
+import {generateAdcDriverC} from './adc-driver.mjs';
+import {generatePwmDriverC} from './pwm-driver.mjs';
 
 const indent = level => '    '.repeat(level);
 
@@ -27,12 +29,28 @@ export function generateC(ir) {
     }
     const variableInfo = new Map((ir.variables || []).map(variable => [variable.id, variable]));
     const script = ir.scripts[0];
+    const allNodes = [];
+    const collect = nodes => { for (const node of nodes || []) { allNodes.push(node); collect(node.body); collect(node.elseBody); } };
+    collect(script.body);
+    const expressionHas = (expression, type) => Boolean(expression && typeof expression === 'object' && (expression.type === type || expressionHas(expression.left, type) || expressionHas(expression.right, type) || expressionHas(expression.operand, type) || expressionHas(expression.index, type)));
+    const nodeExpressions = allNodes.flatMap(node => Object.values(node).filter(value => value && typeof value === 'object' && !Array.isArray(value)));
+    const needsAdc = nodeExpressions.some(value => expressionHas(value, 'analogRead'));
+    const needsPwm = allNodes.some(node => node.type === 'analogWrite');
+    const countTemps = expression => {
+        if (!expression || typeof expression !== 'object') return 0;
+        const contains = expressionHas(expression, 'analogRead');
+        if (!contains) return 0;
+        const children = countTemps(expression.left) + countTemps(expression.right) + countTemps(expression.operand) + countTemps(expression.index);
+        return children + (expression.type === 'binary' && !['and', 'or'].includes(expression.operator) ? 2 : 0);
+    };
+    const tempSlots = Math.max(2, ...nodeExpressions.filter(value => value.type).map(countTemps));
     if (script.event !== 'greenFlag') throw new Error('未対応の開始イベントです。');
     const lines = [
         `/* Generated from Scratch IR v${ir.version}. D2 maps to CH32V003 PC0. */`,
         'typedef unsigned int u32;',
         'typedef unsigned char u8;',
         'typedef unsigned short u16;',
+        ...(needsAdc ? [`static int uiap_expr_tmp[${tempSlots}];`] : []),
         ...(ir.version === expressionIrVersion ? checkedArithmeticC().split('\n') : []),
         ...[...(ir.variables || [])].map(variable => {
             if (!Number.isInteger(variable.value) || variable.value < -2147483648 || variable.value > 2147483647 || !/^v_[A-Za-z0-9_]+$/.test(variable.cName || '')) throw new Error(`Invalid variable declaration ${variable.id}.`);
@@ -43,8 +61,16 @@ export function generateC(ir) {
         '#define RCC_CFGR0 REG32(0x40021004u)',
         '#define RCC_APB2PCEN REG32(0x40021018u)',
         '#define GPIOC_CFGLR REG32(0x40011000u)',
+        '#define GPIOC_INDR REG32(0x40011008u)',
         '#define GPIOC_BSHR REG32(0x40011010u)',
         '#define GPIOC_BCR REG32(0x40011014u)',
+        '#define GPIOA_CFGLR REG32(0x40010800u)',
+        '#define GPIOA_INDR REG32(0x40010808u)',
+        '#define GPIOA_BSHR REG32(0x40010810u)',
+        '#define GPIOA_BCR REG32(0x40010814u)',
+        '#define GPIOD_INDR REG32(0x40011408u)',
+        '#define GPIOD_BSHR REG32(0x40011410u)',
+        '#define GPIOD_BCR REG32(0x40011414u)',
         '#define SPI1_CTLR1 REG16(0x40013000u)',
         '#define SPI1_STATR REG16(0x40013008u)',
         '#define SPI1_DATAR REG16(0x4001300Cu)',
@@ -59,6 +85,8 @@ export function generateC(ir) {
         '#define PFIC_CFGR REG32(0xE000E048u)',
         '#define GPIOD_CFGLR REG32(0x40011400u)',
         '#define GPIOD_BCR REG32(0x40011414u)',
+        ...(needsAdc ? generateAdcDriverC().split('\n') : []),
+        ...(needsPwm ? generatePwmDriverC().split('\n') : []),
         '',
         'static void uiap_wait_milliseconds(u32 milliseconds);',
         ...generateNeoPixelDriverC().split('\n'),
@@ -106,6 +134,21 @@ export function generateC(ir) {
         '    else GPIOC_BCR = 1u;',
         '}',
         '',
+        'static void uiap_gpio_mode(u32 pin,u32 mode)',
+        '{',
+        '    volatile u32 *cfg=0; u32 bit=0u,clock=0u,shift;',
+        '    switch(pin) { case 0u: cfg=(volatile u32*)0x40010800u; bit=1u; clock=1u<<2; break; case 1u: cfg=(volatile u32*)0x40010800u; bit=2u; clock=1u<<2; break;',
+        '    case 2u: case 3u: case 4u: case 5u: case 6u: case 7u: case 8u: case 9u: cfg=(volatile u32*)0x40011000u; bit=pin-2u; clock=1u<<4; break;',
+        '    case 10u: case 11u: case 12u: cfg=(volatile u32*)0x40011400u; bit=pin-10u; clock=1u<<5; break; default: uiap_runtime_fault(); }',
+        '    RCC_APB2PCEN |= clock; shift=bit*4u;',
+        '    if(mode==1u) { if(pin<2u) GPIOA_BCR=(1u<<bit); else if(pin<10u) GPIOC_BCR=(1u<<bit); else GPIOD_BCR=(1u<<bit); *cfg=(*cfg&~(15u<<shift))|(1u<<shift); }',
+        '    else { if(mode==2u) { if(pin<2u) GPIOA_BSHR=(1u<<bit); else if(pin<10u) GPIOC_BSHR=(1u<<bit); else GPIOD_BSHR=(1u<<bit); } *cfg=(*cfg&~(15u<<shift))|((mode==2u?8u:4u)<<shift); }',
+        '}',
+        'static void uiap_gpio_write(u32 pin,u32 value)',
+        '{ switch(pin) { case 0u: case 1u: if(value) GPIOA_BSHR=1u<<(pin+1u); else GPIOA_BCR=1u<<(pin+1u); break; case 2u: case 3u: case 4u: case 5u: case 6u: case 7u: case 8u: case 9u: if(value) GPIOC_BSHR=1u<<(pin-2u); else GPIOC_BCR=1u<<(pin-2u); break; default: if(value) GPIOD_BSHR=1u<<(pin-10u); else GPIOD_BCR=1u<<(pin-10u); break; } }',
+        'static u32 uiap_gpio_read(u32 pin)',
+        '{ switch(pin) { case 0u: case 1u: return (GPIOA_INDR>>(pin+1u))&1u; case 2u: case 3u: case 4u: case 5u: case 6u: case 7u: case 8u: case 9u: return (GPIOC_INDR>>(pin-2u))&1u; default: return (GPIOD_INDR>>(pin-10u))&1u; } }',
+        '',
         'static void uiap_wait_milliseconds(u32 milliseconds);',
         '',
         'static void uiap_wait_seconds(u32 seconds)',
@@ -146,8 +189,14 @@ export function generateC(ir) {
                 lines.push(`${indent(level)}${variable.cName} ${node.type === 'setVariable' ? '=' : '='} ${node.type === 'setVariable' ? value : `uiap_i32_add(${variable.cName}, ${value})`};`);
                 continue;
             } else if (node.type === 'pinMode') {
-                if (node.pin !== 2 || node.mode !== 1) throw new Error('C生成ではD2の出力モード（1）だけ対応します。');
-                continue; // uiap_init configures D2 once.
+                if (needsPwm && [0, 2, 5, 6, 12].includes(node.pin)) lines.push(`${indent(level)}uiap_pwm_stop(${node.pin}u);`);
+                lines.push(`${indent(level)}uiap_gpio_mode(${node.pin}u, ${node.mode}u);`);
+                continue;
+            }
+            if (node.type === 'analogWrite' && ((Number.isInteger(node.value) && node.value >= -2147483648 && node.value <= 2147483647) || node.value?.type)) {
+                const duty = node.value?.type ? lowerExpressionToC(node.value, variableInfo) : String(node.value);
+                lines.push(`${indent(level)}uiap_pwm_write(${node.pin}u, ${duty});`);
+                continue;
             }
             if (node.type === 'neoBegin' && Number.isInteger(node.count) && node.count >= 1 && node.count <= 64 && Number.isInteger(node.brightness) && node.brightness >= 0 && node.brightness <= 100) {
                 lines.push(`${indent(level)}neo_begin(${node.count}u, ${node.brightness}u);`);
@@ -201,11 +250,10 @@ export function generateC(ir) {
             } else if (node.type === 'neoShift' && (Number.isInteger(node.step) || node.step?.type)) {
                 const step = node.step?.type ? lowerExpressionToC(node.step, variableInfo) : `${node.step}`;
                 lines.push(`${indent(level)}neo_shift(${step});`);
-            } else if (node.type === 'digitalWrite' && node.pin === 2 && ((Number.isInteger(node.value) && node.value >= -2147483648 && node.value <= 2147483647) || node.value?.type)) {
-                if (node.value?.type) {
-                    const value = lowerExpressionToC(node.value, variableInfo);
-                    lines.push(`${indent(level)}uiap_d2_write((u32)(${value} != 0));`);
-                } else lines.push(`${indent(level)}uiap_d2_write(${node.value !== 0 ? 1 : 0}u);`);
+            } else if (node.type === 'digitalWrite' && ((Number.isInteger(node.value) && node.value >= -2147483648 && node.value <= 2147483647) || node.value?.type)) {
+                const value = node.value?.type ? lowerExpressionToC(node.value, variableInfo) : `${node.value !== 0 ? 1 : 0}u`;
+                if (node.pin === 2) lines.push(node.value?.type ? `${indent(level)}uiap_d2_write((u32)(${value} != 0));` : `${indent(level)}uiap_d2_write(${value});`);
+                else lines.push(node.value?.type ? `${indent(level)}uiap_gpio_write(${node.pin}u, (u32)(${value} != 0));` : `${indent(level)}uiap_gpio_write(${node.pin}u, ${value});`);
             } else if (node.type === 'wait' && (Number.isFinite(node.seconds) || (ir.version === expressionIrVersion && node.seconds?.type))) {
                 if (node.seconds?.type) {
                     const seconds = lowerExpressionToC(node.seconds, variableInfo);

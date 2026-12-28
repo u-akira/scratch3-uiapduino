@@ -13,6 +13,7 @@ Status as of 2026-12-26. This file records implementation and verification statu
 | M6: Scratch wait timing | Current configuration checked; fractional wait user-tested | Current generated code uses 24 MHz HCLK and the HCLK/8 SysTick source at 3 MHz; compare 3000 yields the intended 1 ms tick. The user's Phase 1.1 repeat-until test exercised fractional waits. An older candidate using compare 1000 is historical and is not the current generator configuration. |
 | M7: NeoPixel generation and runtime | Implemented and locally verified; Phase 2 hardware check pending | Phase 1 NeoPixel behavior was user-tested. Phase 2 adds RGB, range, dim, HSV, color order, batch, and color reporter. Node/host-C/Wasm checks pass; Phase 2 has not been written to hardware. |
 | M8: Phase 2 NeoPixel block coverage | Complete locally; not hardware verified | Seven opcodes are registered and implemented. Node tests, host C behavior, Wasm link, and module verification pass. Details and hardware procedures are in `standalone-compiler-phase2-plan.md` and `standalone-compiler-phase2-hardware-test.md`. |
+| M9: Phase 3 GPIO, input, ADC, PWM | Complete locally; board verification pending | Central pin registry, runtime drivers, typed IR/frontend support, 87 Windows Node tests, Xcratch module build/verify, and nine RV32EC/ILP32E Wasm fixture links. Ubuntu is unavailable because WSL access is denied. Details: `standalone-compiler-phase3-plan.md`; hardware steps: `standalone-compiler-phase3-hardware-test.md`. |
 
 ## Historical V1.4 seamless-switch candidate
 
@@ -30,7 +31,8 @@ Status as of 2026-12-26. This file records implementation and verification statu
 3. Confirm Wasm toolchain and generated assets can be redistributed under their upstream licenses, or define a compliant local/offline delivery route.
 4. Validate Xcratch public-loader behavior and extension data handoff without modifying Scratch VM/Xcratch core.
 5. Confirm all Phase 2 color order, batch, startup black frame, HSV, and color-copy behavior on hardware.
-6. Define safe recovery UX for workshops, including reset-to-B803 and stock firmware restore.
+6. Confirm Phase 3 input, ADC calibration/range, each PWM output, PWM+NeoPixel coexistence, and PD4 recovery on hardware.
+7. Define safe recovery UX for workshops, including reset-to-B803 and stock firmware restore.
 
 ## Suggested next sequence
 

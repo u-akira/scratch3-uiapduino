@@ -37,3 +37,9 @@ Node.jsテストは71/71成功（スキップなし）。ホストC実行で論�
 数値入力は空文字、非数値、NaN/Infinity、符号付き32-bit範囲外を拒否する。textブロックとinline textは数値shadowと同じ完全一致パーサーを使う。範囲外INDEXのno-opでも色入力の検証を省略しない。
 
 Xcratchは`npm ci`、`npm run build:module`、`npm run verify:module`成功。Phase 2の色・HSV・色順・バッチ・色取得は実機未確認。再確認手順は[`standalone-compiler-phase2-hardware-test.md`](standalone-compiler-phase2-hardware-test.md)。
+
+## 現行状況（2026-12-28）
+
+Phase 3を実装。対応opcode、制限とピン競合は[`standalone-block-support.md`](standalone-block-support.md)、設計根拠とWasm資源表は[`standalone-compiler-phase3-plan.md`](standalone-compiler-phase3-plan.md)、実機手順は[`standalone-compiler-phase3-hardware-test.md`](standalone-compiler-phase3-hardware-test.md)。
+
+Windows Node suiteは87/87成功。ホストC演算テストを含む。9個の機能別Wasm fixture（GPIO、入力、ADC、PWM、GPIO+NeoPixel、ADC+NeoPixel、ADC+PWM、統合、空）はすべてリンクし、RV32EC/ILP32E、entry 0、Flash 16KiB/RAM 2KiB以内。Xcratchの最終module build/verify成功。UbuntuテストはWSLアクセス拒否で未実施。Phase 3の基板上のGPIO/ADC/PWM、NeoPixel共存、復帰は未検証。

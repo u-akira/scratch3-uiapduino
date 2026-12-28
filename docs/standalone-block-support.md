@@ -1,6 +1,6 @@
 # Standalone compiler block support
 
-Status: Phase 1, Phase 1.1, and Phase 2 local tests and Wasm builds pass. The user confirmed the three Phase 1 hardware cases listed below. Phase 2 NeoPixel behavior has not been tested on hardware.
+Status: Phase 1 through Phase 3 local tests and Wasm builds pass. The user confirmed the three Phase 1 hardware cases listed below. Phase 2 and Phase 3 behavior has not been tested on hardware.
 
 ## Scratch standard blocks
 
@@ -54,8 +54,12 @@ Combined local Wasm validation fixture: `.text` 1,872 bytes, `.data` 4 bytes, `.
 
 | Opcode | Support | Limits / behavior |
 |---|---|---|
-| `uiapduino_pinMode` | Restricted | D2 output only. |
-| `uiapduino_digitalWrite` | Yes | D2 only. Numeric VALUE zero writes LOW; nonzero writes HIGH. |
+| `uiapduino_pinMode` | Yes | Fixed integer D0..D12 except D8 when NeoPixel is used. Modes: 0 input, 1 output, 2 input pull-up. Reserved USB/reset/serial pins are rejected. |
+| `uiapduino_digitalWrite` | Yes | Fixed integer D0..D12 except D8 when NeoPixel is used. Numeric VALUE zero writes LOW; nonzero writes HIGH. ADC-shared pins cannot also be used as digital GPIO in one program. |
+| `uiapduino_digitalRead` | Yes | Boolean expression; reads the live GPIO input register. Supports conditional, logical, wait-until and repeat-until expressions. |
+| `uiapduino_analogRead` | Yes | Fixed ADC channel 0..3, meaning A0..A3 rather than D numbers. Returns 10-bit 0..1023. Physical ADC pins cannot also be used as GPIO/PWM in the same program. |
+| `uiapduino_analogA0`..`uiapduino_analogA3` | Yes | Live number reporters lowered to the shared ADC driver. ADC reads are side effects and are sequenced in numeric/comparison expressions. |
+| `uiapduino_analogWrite` | Restricted | PWM pins D0/D2/D5/D6/D12 only; fixed pin and numeric VALUE expression. 1kHz; VALUE clamps to 0..255. pinMode disables that pin's PWM output. |
 | `uiapduino_neoBegin` | Restricted | LED count remains a literal 1..64; brightness is a literal 0..100. Clears logical RGB and sends a black frame on start. Color-order selection is retained across begin, matching the normal runtime. |
 | `uiapduino_neoBrightness` | Yes | Numeric integer expressions; clamps to 0..100 and changes only the transmit scale. The logical RGB buffer is unchanged. |
 | `uiapduino_neoSetColor` | Yes | One-based index accepts numeric expressions. COLOR is validated as a literal or `neoGetColor` reporter before an out-of-range index becomes a no-op. |
@@ -73,5 +77,11 @@ Combined local Wasm validation fixture: `.text` 1,872 bytes, `.data` 4 bytes, `.
 Expression IR remains abstract: general numeric inputs lower to the existing checked signed 32-bit backend, and color is an IR-only value type lowered to a packed 24-bit RGB value. General numeric expressions therefore remain integer-only. Numeric literal fields, numeric text blocks, and inline Scratch text inputs use the same complete decimal-token parser; empty strings, non-finite values, and values outside signed 32-bit range are rejected. Fixed HEX colors in `text` blocks use a separate color-literal parser. Fractional literal values used by RGB/HSV/percent-style inputs are rounded at that input boundary; fractional arithmetic expressions fail IR validation rather than being silently truncated. The HSV host comparison covered all 1,020,100 integer H/S/V combinations (H 0..99, S/V 0..100) with maximum channel delta 1 versus the regular runtime formula.
 
 The NeoPixel sender keeps its existing 24 MHz clock, 6 MHz SPI, PC6 output, 16-bit sends, encoding table, and interrupt handling. HSV conversion, color ordering, and brightness scaling happen before IRQ masking. The SPI byte emission loop is unchanged.
+
+## Phase 3 GPIO, ADC, PWM
+
+The [Phase 3 plan](standalone-compiler-phase3-plan.md) records the board pin registry, source references, conflict policy, register setup and nine Wasm fixture sizes/hashes. The [hardware procedure](standalone-compiler-phase3-hardware-test.md) covers multiple GPIOs, button inputs, ADC/NeoPixel, PWM, coexistence and restoration; every new Phase 3 hardware case is still unverified.
+
+Pins D13/D14 are reserved for USB and D14 is also required for the V1.4 recovery route. D15/D16 are conservatively reserved for UIAPSerial and D17 for RESET. NeoPixel reserves D8/PC6 whenever `neoBegin` is present. ADC only accepts A0..A3 and conflicts with GPIO/PWM use of the same physical pad. PWM uses TIM1 default channels D0/D5/D6/D12 and TIM2 default D2; remapped timer routes are unsupported. The registry deliberately rejects pins whose safe use cannot be established.
 
 Phase 2 local integrated Wasm fixture: `.text` 2,408 bytes, `.data` 0, `.bss` 404 bytes, BIN 2,408 bytes. With the 512-byte stack reservation RAM is 916 bytes. A no-NeoPixel program is `.text` 348 bytes, `.data` 0, `.bss` 0, showing link-time removal of the driver and buffers. No Phase 2 block has been written to hardware yet.

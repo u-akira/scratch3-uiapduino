@@ -55,11 +55,12 @@ test('rejects unsupported extension blocks with block and sprite metadata', () =
     assert.equal(errors[0].target, 'Stage');
 });
 
-test('rejects non-D2 pin output', () => {
+test('accepts other GPIO and rejects reserved USB pins', () => {
     const target = fixture();
     target.blocks['pin2'].fields.NUM[0] = '6';
-    const {errors} = scratchToIR([target]);
-    assert.ok(errors.some(error => error.blockId === 'high' && error.reason.includes('D2/PC0')));
+    assert.deepEqual(scratchToIR([target]).errors, []);
+    target.blocks['pin2'].fields.NUM[0] = '13';
+    assert.ok(scratchToIR([target]).errors.some(error => error.blockId === 'high'));
 });
 
 test('reads menu literals embedded directly in extension block fields', () => {
@@ -115,8 +116,8 @@ test('repeat until and wait until preserve live condition evaluation', () => {
 });
 
 test('generator rejects invalid pin mode in a hand-built IR', () => {
-    const ir = {version: 1, scripts: [{event: 'greenFlag', body: [{type: 'pinMode', pin: 6, mode: 1}]}]};
-    assert.throws(() => generateC(ir), /D2/);
+    const ir = {version: 2, variables: [], scripts: [{event: 'greenFlag', body: [{type: 'pinMode', pin: 18, mode: 1, sourceBlockId: 'bad'}]}]};
+    assert.throws(() => generateC(ir), /Invalid IR/);
 });
 
 test('reads active project scripts through Scratch Blocks accessors without _blocks', () => {
@@ -156,7 +157,7 @@ test('rejects executable event hats other than the green flag', () => {
 
 test('shared support registry contains exactly the standalone extension statement opcodes', () => {
     assert.deepEqual([...standaloneExtensionOpcodes].sort(), [
-        'digitalWrite', 'neoBatch', 'neoBegin', 'neoBrightness', 'neoClear', 'neoDim', 'neoFill', 'neoGetColor', 'neoRainbow', 'neoSeen', 'neoSetColor', 'neoSetHsv', 'neoSetRange', 'neoSetRgb', 'neoShift', 'neoShow', 'pinMode'
+        'analogA0', 'analogA1', 'analogA2', 'analogA3', 'analogRead', 'analogWrite', 'digitalRead', 'digitalWrite', 'neoBatch', 'neoBegin', 'neoBrightness', 'neoClear', 'neoDim', 'neoFill', 'neoGetColor', 'neoRainbow', 'neoSeen', 'neoSetColor', 'neoSetHsv', 'neoSetRange', 'neoSetRgb', 'neoShift', 'neoShow', 'pinMode'
     ]);
 });
 

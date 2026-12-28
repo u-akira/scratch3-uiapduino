@@ -77,6 +77,6 @@ All eleven links completed with both native and browser-Wasm compiler paths. ELF
 ## Remaining gates
 
 - The exact CI Node command (`node --test standalone/test.mjs standalone/*.test.mjs`) ran 83/83 successfully on Windows, including ADC wait boundary/timeout, nested read sequencing/short circuit, GPIO/PWM register simulations, and NeoPixel ADC staging host-C execution. The earlier PR body count of 87 came from a broader `*.mjs` glob that also treated non-test source modules as test files; the workflow explicitly includes `*.test.mjs` only. The original PR CI count was 76 before the review regressions were added.
-- Xcratch `npm run build:module` / `npm run verify:module` passed. All eleven ELF headers were RISC-V, entry `0x00000000`, flags `0x9` (RVC/RVE); successful links have no unresolved symbols. Ubuntu Node/host-C validation is pending GitHub Actions after push; local WSL returned access denied.
+- Xcratch `npm run build:module` / `npm run verify:module` passed locally and on Ubuntu CI. Windows and Ubuntu CI both passed the exact 83-test command. All eleven ELF headers were RISC-V, entry `0x00000000`, flags `0x9` (RVC/RVE); successful links have no unresolved symbols. Local WSL returned access denied, so Ubuntu coverage came from GitHub Actions.
 - Confirm the exact UIAP `1.2.12` package variant source and PWMmin implementation/revision from an installed package archive; neither is vendored here.
 - Physical checks for GPIO, input, ADC, PWM, combined NeoPixel behavior, reset/recovery, and restore procedure remain unperformed for this candidate.

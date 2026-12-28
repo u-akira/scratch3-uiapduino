@@ -46,6 +46,36 @@ export function unaryExpression(operator, operand, valueType, sourceBlockId) {
     return {type: 'unary', operator, operand, valueType, sourceBlockId};
 }
 
+const expressionTypes = new Set(['number', 'boolean', 'variable', 'binary', 'unary', 'digitalRead', 'analogRead', 'neoGetColor']);
+
+// One traversal rule for typed expressions, statement trees, branch arrays, RGB/HSV arrays,
+// and arbitrary nested substack fields. Visitors may ignore objects they do not recognize.
+export function visitIrTree(value, visitor, path = 'ir') {
+    if (Array.isArray(value)) {
+        value.forEach((child, index) => visitIrTree(child, visitor, `${path}[${index}]`));
+        return;
+    }
+    if (!value || typeof value !== 'object') return;
+    visitor(value, path);
+    for (const [key, child] of Object.entries(value)) visitIrTree(child, visitor, `${path}.${key}`);
+}
+
+export function expressionHasRead(expression) {
+    let found = false;
+    visitIrTree(expression, node => {
+        if (node.type === 'analogRead' || node.type === 'digitalRead') found = true;
+    });
+    return found;
+}
+
+export function expressionTempCount(expression) {
+    if (!expression || typeof expression !== 'object' || Array.isArray(expression)) return 0;
+    if (!expressionTypes.has(expression.type)) return 0;
+    let childCount = 0;
+    for (const key of ['left', 'right', 'operand', 'index']) childCount += expressionTempCount(expression[key]);
+    return childCount + (expression.type === 'binary' && !['and', 'or'].includes(expression.operator) && expressionHasRead(expression) ? 2 : 0);
+}
+
 export function validateExpression(expression, variables = new Map(), path = 'expression') {
     const fail = message => ({valid: false, path, message});
     if (!expression || typeof expression !== 'object' || Array.isArray(expression)) return fail('expected expression node');
@@ -282,21 +312,12 @@ export function validateProgramIR(ir) {
     let usesNeo = false;
     const gpioUses = [];
     const adcUses = [];
-    const inspectExpression = (value, path) => {
-        if (!value || typeof value !== 'object' || Array.isArray(value)) return;
-        if (value.type === 'digitalRead') gpioUses.push({pin: value.pin, path});
-        if (value.type === 'analogRead') adcUses.push({channel: value.channel, path});
-        for (const key of ['left', 'right', 'operand', 'index']) inspectExpression(value[key], `${path}.${key}`);
-    };
-    const inspectNodes = (nodes, path) => nodes.forEach((node, i) => {
-        const current = `${path}[${i}]`;
+    visitIrTree(script.body, (node, path) => {
         if (node.type === 'neoBegin') usesNeo = true;
-        if (['pinMode', 'digitalWrite', 'analogWrite'].includes(node.type)) gpioUses.push({pin: node.pin, path: `${current}.pin`});
-        for (const [key, value] of Object.entries(node)) if (value && typeof value === 'object') inspectExpression(value, `${current}.${key}`);
-        if (node.body) inspectNodes(node.body, `${current}.body`);
-        if (node.elseBody) inspectNodes(node.elseBody, `${current}.elseBody`);
-    });
-    inspectNodes(script.body, 'scripts[0].body');
+        if (['pinMode', 'digitalWrite', 'analogWrite'].includes(node.type)) gpioUses.push({pin: node.pin, path: `${path}.pin`});
+        if (node.type === 'digitalRead') gpioUses.push({pin: node.pin, path});
+        if (node.type === 'analogRead') adcUses.push({channel: node.channel, path});
+    }, 'scripts[0].body');
     if (usesNeo && gpioUses.some(use => use.pin === 8)) return fail('ir', 'D8/PC6 is reserved while NeoPixel is enabled');
     for (const adc of adcUses) {
         const pin = getAnalogChannel(adc.channel)?.pin;
@@ -305,11 +326,10 @@ export function validateProgramIR(ir) {
     return {valid: true};
 }
 
-export function lowerExpressionToC(expression, variables = new Map()) {
+export function lowerExpressionToC(expression, variables = new Map(), tempOffset = 0) {
     const checked = validateExpression(expression, variables);
     if (!checked.valid) throw new Error(`Invalid expression IR at ${checked.path}: ${checked.message}`);
-    let temporary = 0;
-    const hasRead = node => Boolean(node && typeof node === 'object' && (node.type === 'analogRead' || hasRead(node.left) || hasRead(node.right) || hasRead(node.operand) || hasRead(node.index)));
+    let temporary = tempOffset;
     const emit = node => {
         if (node.type === 'number') {
             if (!Number.isInteger(node.value) || node.value < -2147483648 || node.value > 2147483647) throw new Error(`Numeric literal at ${node.sourceBlockId} is outside the Phase 1 integer range.`);
@@ -328,7 +348,7 @@ export function lowerExpressionToC(expression, variables = new Map()) {
         if (node.type === 'unary') return node.operator === 'not' ? `(!${emit(node.operand)})` : `uiap_i32_neg(${emit(node.operand)})`;
         const left = emit(node.left);
         const right = emit(node.right);
-        if (hasRead(node) && !['and', 'or'].includes(node.operator)) {
+        if (expressionHasRead(node) && !['and', 'or'].includes(node.operator)) {
             const leftTemp = temporary++;
             const rightTemp = temporary++;
             const operation = {add: `uiap_i32_add(uiap_expr_tmp[${leftTemp}],uiap_expr_tmp[${rightTemp}])`, subtract: `uiap_i32_sub(uiap_expr_tmp[${leftTemp}],uiap_expr_tmp[${rightTemp}])`, multiply: `uiap_i32_mul(uiap_expr_tmp[${leftTemp}],uiap_expr_tmp[${rightTemp}])`, divide: `uiap_i32_div_exact(uiap_expr_tmp[${leftTemp}],uiap_expr_tmp[${rightTemp}])`, mod: `uiap_i32_mod(uiap_expr_tmp[${leftTemp}],uiap_expr_tmp[${rightTemp}])`, equals: `(uiap_expr_tmp[${leftTemp}]==uiap_expr_tmp[${rightTemp}])`, lt: `(uiap_expr_tmp[${leftTemp}]<uiap_expr_tmp[${rightTemp}])`, gt: `(uiap_expr_tmp[${leftTemp}]>uiap_expr_tmp[${rightTemp}])`}[node.operator];

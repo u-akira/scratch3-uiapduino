@@ -6,6 +6,7 @@ import {scratchToIR} from './scratch-frontend.mjs';
 import {generateC} from './c-generator.mjs';
 
 const block = (id, opcode, next = null, inputs = {}, fields = {}, topLevel = false) => ({id, opcode, next, inputs, fields, topLevel, parent: topLevel ? null : 'parent'});
+const number = (value, sourceBlockId) => ({type: 'number', valueType: 'number', value, sourceBlockId});
 
 test('V1.4 registry maps GPIO and ADC pins and excludes reserved pins', () => {
     assert.equal(boardPins[2].label, 'PC0');
@@ -28,6 +29,43 @@ test('typed input expressions preserve boolean and numeric values', () => {
     ]}]}).valid, false);
 });
 
+test('visitor finds ADC reporters inside RGB, HSV, color indexes, branches, and substacks', () => {
+    const rgb = {type: 'neoSetRgb', index: number(1, 'index'), rgb: [analogReadExpression(0, 'red'), number(0, 'green'), number(0, 'blue')], sourceBlockId: 'rgb'};
+    const hsv = {type: 'neoSetHsv', index: number(1, 'hsv-index'), hsv: [analogReadExpression(1, 'hue'), analogReadExpression(2, 'sat'), number(100, 'value')], sourceBlockId: 'hsv'};
+    const color = {type: 'neoSetColor', index: number(1, 'color-index'), color: {type: 'neoGetColor', valueType: 'color', index: analogReadExpression(3, 'inner-index'), sourceBlockId: 'inner-color'}, sourceBlockId: 'color'};
+    const ir = {version: 2, variables: [], scripts: [{event: 'greenFlag', body: [{type: 'neoBegin', count: 2, brightness: 100, sourceBlockId: 'begin'}, {type: 'if', sourceBlockId: 'if', condition: digitalReadExpression(3, 'condition'), body: [rgb], elseBody: [hsv, color]}]}]};
+    assert.equal(validateProgramIR(ir).valid, true, JSON.stringify(validateProgramIR(ir)));
+    const code = generateC(ir);
+    assert.match(code, /#define ADC1_STATR/);
+    assert.match(code, /uiap_adc_read\(0u\)/);
+    assert.match(code, /uiap_adc_read\(1u\)/);
+    assert.match(code, /uiap_adc_read\(2u\)/);
+    assert.match(code, /uiap_adc_read\(3u\)/);
+    assert.match(code, /neo_set_rgb\(uiap_expr_tmp\[\d+\], uiap_expr_tmp\[\d+\], uiap_expr_tmp\[\d+\], uiap_expr_tmp\[\d+\]\)/);
+    assert.doesNotThrow(() => validateProgramIR(ir));
+});
+
+test('ADC physical-pin conflicts inside RGB are rejected by IR and frontend', () => {
+    const ir = {version: 2, variables: [], scripts: [{event: 'greenFlag', body: [
+        {type: 'pinMode', pin: 1, mode: 0, sourceBlockId: 'mode'},
+        {type: 'neoSetRgb', index: number(1, 'index'), rgb: [analogReadExpression(0, 'red'), number(0, 'green'), number(0, 'blue')], sourceBlockId: 'rgb'}
+    ]}]};
+    assert.match(validateProgramIR(ir).message, /shares D1/);
+    assert.throws(() => generateC(ir), /shares D1/);
+    const target = {name: 'Stage', variables: {}, blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'mode', {}, {}, true),
+        mode: block('mode', 'uiapduino_pinMode', 'begin', {PIN: [4, '1'], MODE: [4, '0']}),
+        begin: block('begin', 'uiapduino_neoBegin', 'rgb', {COUNT: [4, '1'], BRIGHTNESS: [4, '100']}),
+        rgb: block('rgb', 'uiapduino_neoSetRgb', null, {INDEX: [4, '1'], R: [2, 'adc'], G: [4, '0'], B: [4, '0']}),
+        adc: block('adc', 'uiapduino_analogA0')
+    }};
+    const front = scratchToIR([target]);
+    assert.equal(front.errors.length, 1);
+    assert.equal(front.errors[0].blockId, 'adc');
+    assert.equal(front.errors[0].target, 'Stage');
+    assert.match(front.errors[0].reason, /A0 shares physical D1/);
+});
+
 test('frontend lowers digitalRead and analogA reporters into live C reads', () => {
     const target = {name: 'Stage', variables: {v: {id: 'v', name: 'value', type: '', value: 0}}, blocks: {
         flag: block('flag', 'event_whenflagclicked', 'set', {}, {}, true),
@@ -42,6 +80,25 @@ test('frontend lowers digitalRead and analogA reporters into live C reads', () =
     assert.match(code, /uiap_adc_read\(2u\)/);
     assert.match(code, /uiap_gpio_read\(3u\)/);
     assert.match(code, /while \(!\(uiap_gpio_read\(3u\)\)\)/);
+});
+
+test('frontend lowers direct ADC reporters in HSV components into a linked driver', () => {
+    const target = {name: 'Stage', variables: {}, blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'begin', {}, {}, true),
+        begin: block('begin', 'uiapduino_neoBegin', 'hsv', {COUNT: [4, '1'], BRIGHTNESS: [4, '100']}),
+        hsv: block('hsv', 'uiapduino_neoSetHsv', null, {INDEX: [4, '1'], H: [2, 'hue'], S: [2, 'sat'], V: [2, 'value']}),
+        hue: block('hue', 'uiapduino_analogA0'),
+        sat: block('sat', 'uiapduino_analogA1'),
+        value: block('value', 'uiapduino_analogA2')
+    }};
+    const {ir, errors} = scratchToIR([target]);
+    assert.deepEqual(errors, []);
+    const code = generateC(ir);
+    assert.match(code, /#define ADC1_STATR/);
+    assert.match(code, /uiap_adc_read\(0u\)/);
+    assert.match(code, /uiap_adc_read\(1u\)/);
+    assert.match(code, /uiap_adc_read\(2u\)/);
+    assert.match(code, /neo_set_hsv\(1, uiap_expr_tmp\[\d+\], uiap_expr_tmp\[\d+\], uiap_expr_tmp\[\d+\]\)/);
 });
 
 test('resource conflicts name the source opcode, block, target, pin and reason', () => {

@@ -1,7 +1,8 @@
 import {generateNeoPixelDriverC} from './neopixel-driver.mjs';
-import {checkedArithmeticC, expressionIrVersion, lowerExpressionToC, validateProgramIR} from './expression.mjs';
+import {checkedArithmeticC, expressionHasRead, expressionIrVersion, expressionTempCount, lowerExpressionToC, validateProgramIR, visitIrTree} from './expression.mjs';
 import {generateAdcDriverC} from './adc-driver.mjs';
 import {generatePwmDriverC} from './pwm-driver.mjs';
+import {getDigitalPin} from './board-pins.mjs';
 
 const indent = level => '    '.repeat(level);
 
@@ -26,24 +27,49 @@ export function generateC(ir) {
         if (!validation.valid) throw new Error(`Invalid IR at ${validation.path}: ${validation.message}`);
     } else if (ir.scripts[0]?.event !== 'greenFlag' || !Array.isArray(ir.scripts[0]?.body)) {
         throw new Error('Invalid legacy IR: expected one greenFlag script body.');
+    } else {
+        const nodes = [];
+        visitIrTree(ir.scripts[0].body, value => { if (typeof value.type === 'string') nodes.push(value); });
+        for (const node of nodes) {
+            if (node.type === 'pinMode' && (node.pin !== 2 || node.mode !== 1)) throw new Error(`Invalid legacy pinMode at ${node.sourceBlockId || '(unknown block)'}: only D2 output mode 1 is supported.`);
+            if (node.type === 'digitalWrite' && node.pin !== 2) throw new Error(`Invalid legacy digitalWrite pin D${String(node.pin)} at ${node.sourceBlockId || '(unknown block)'}.`);
+            if (node.type === 'analogWrite' || node.type === 'digitalRead') throw new Error(`IR v1 does not support ${node.type}.`);
+            if (node.type === 'analogRead') throw new Error('IR v1 does not support analogRead.');
+            if (node.type === 'pinMode' && !getDigitalPin(node.pin)) throw new Error(`Reserved legacy GPIO pin D${String(node.pin)}.`);
+        }
+        if (nodes.some(node => node.type === 'neoBegin') && nodes.some(node => ['pinMode', 'digitalWrite'].includes(node.type) && node.pin === 8)) {
+            throw new Error('D8/PC6 is reserved for NeoPixel while neoBegin is used.');
+        }
     }
     const variableInfo = new Map((ir.variables || []).map(variable => [variable.id, variable]));
     const script = ir.scripts[0];
     const allNodes = [];
-    const collect = nodes => { for (const node of nodes || []) { allNodes.push(node); collect(node.body); collect(node.elseBody); } };
-    collect(script.body);
-    const expressionHas = (expression, type) => Boolean(expression && typeof expression === 'object' && (expression.type === type || expressionHas(expression.left, type) || expressionHas(expression.right, type) || expressionHas(expression.operand, type) || expressionHas(expression.index, type)));
-    const nodeExpressions = allNodes.flatMap(node => Object.values(node).filter(value => value && typeof value === 'object' && !Array.isArray(value)));
-    const needsAdc = nodeExpressions.some(value => expressionHas(value, 'analogRead'));
+    const expressionRoots = [];
+    visitIrTree(script.body, value => {
+        if (typeof value.type !== 'string') return;
+        allNodes.push(value);
+        if (['number', 'boolean', 'variable', 'binary', 'unary', 'digitalRead', 'analogRead', 'neoGetColor'].includes(value.type)) expressionRoots.push(value);
+    });
+    const needsAdc = expressionRoots.some(value => {
+        let found = false;
+        visitIrTree(value, node => { if (node.type === 'analogRead') found = true; });
+        return found;
+    });
     const needsPwm = allNodes.some(node => node.type === 'analogWrite');
-    const countTemps = expression => {
-        if (!expression || typeof expression !== 'object') return 0;
-        const contains = expressionHas(expression, 'analogRead');
-        if (!contains) return 0;
-        const children = countTemps(expression.left) + countTemps(expression.right) + countTemps(expression.operand) + countTemps(expression.index);
-        return children + (expression.type === 'binary' && !['and', 'or'].includes(expression.operator) ? 2 : 0);
+    const callArgumentGroups = node => {
+        if (node.type === 'neoSetColor') return [node.index, node.color];
+        if (node.type === 'neoSetRgb') return [node.index, ...(node.rgb || [])];
+        if (node.type === 'neoSetHsv') return [node.index, ...(node.hsv || [])];
+        if (node.type === 'neoSetRange') return [node.index, node.count, node.color];
+        return [];
     };
-    const tempSlots = Math.max(2, ...nodeExpressions.filter(value => value.type).map(countTemps));
+    const stagedCapacity = allNodes.reduce((max, node) => {
+        const args = callArgumentGroups(node);
+        if (!args.some(expressionHasRead)) return max;
+        const slots = args.reduce((total, arg) => total + (arg?.type ? expressionTempCount(arg) + 1 : 0), 0);
+        return Math.max(max, slots);
+    }, 0);
+    const tempSlots = Math.max(2, stagedCapacity, ...expressionRoots.map(expressionTempCount));
     if (script.event !== 'greenFlag') throw new Error('未対応の開始イベントです。');
     const lines = [
         `/* Generated from Scratch IR v${ir.version}. D2 maps to CH32V003 PC0. */`,
@@ -136,18 +162,18 @@ export function generateC(ir) {
         '',
         'static void uiap_gpio_mode(u32 pin,u32 mode)',
         '{',
-        '    volatile u32 *cfg=0; u32 bit=0u,clock=0u,shift;',
+        '    volatile u32 *cfg=0; u32 bit=0u,clock=0u,shift; if(mode>2u) { uiap_runtime_fault(); return; }',
         '    switch(pin) { case 0u: cfg=(volatile u32*)0x40010800u; bit=1u; clock=1u<<2; break; case 1u: cfg=(volatile u32*)0x40010800u; bit=2u; clock=1u<<2; break;',
         '    case 2u: case 3u: case 4u: case 5u: case 6u: case 7u: case 8u: case 9u: cfg=(volatile u32*)0x40011000u; bit=pin-2u; clock=1u<<4; break;',
-        '    case 10u: case 11u: case 12u: cfg=(volatile u32*)0x40011400u; bit=pin-10u; clock=1u<<5; break; default: uiap_runtime_fault(); }',
+        '    case 10u: case 11u: case 12u: cfg=(volatile u32*)0x40011400u; bit=pin-10u; clock=1u<<5; break; default: uiap_runtime_fault(); return; }',
         '    RCC_APB2PCEN |= clock; shift=bit*4u;',
         '    if(mode==1u) { if(pin<2u) GPIOA_BCR=(1u<<bit); else if(pin<10u) GPIOC_BCR=(1u<<bit); else GPIOD_BCR=(1u<<bit); *cfg=(*cfg&~(15u<<shift))|(1u<<shift); }',
         '    else { if(mode==2u) { if(pin<2u) GPIOA_BSHR=(1u<<bit); else if(pin<10u) GPIOC_BSHR=(1u<<bit); else GPIOD_BSHR=(1u<<bit); } *cfg=(*cfg&~(15u<<shift))|((mode==2u?8u:4u)<<shift); }',
         '}',
         'static void uiap_gpio_write(u32 pin,u32 value)',
-        '{ switch(pin) { case 0u: case 1u: if(value) GPIOA_BSHR=1u<<(pin+1u); else GPIOA_BCR=1u<<(pin+1u); break; case 2u: case 3u: case 4u: case 5u: case 6u: case 7u: case 8u: case 9u: if(value) GPIOC_BSHR=1u<<(pin-2u); else GPIOC_BCR=1u<<(pin-2u); break; default: if(value) GPIOD_BSHR=1u<<(pin-10u); else GPIOD_BCR=1u<<(pin-10u); break; } }',
+        '{ switch(pin) { case 0u: case 1u: if(value) GPIOA_BSHR=1u<<(pin+1u); else GPIOA_BCR=1u<<(pin+1u); break; case 2u: case 3u: case 4u: case 5u: case 6u: case 7u: case 8u: case 9u: if(value) GPIOC_BSHR=1u<<(pin-2u); else GPIOC_BCR=1u<<(pin-2u); break; case 10u: case 11u: case 12u: if(value) GPIOD_BSHR=1u<<(pin-10u); else GPIOD_BCR=1u<<(pin-10u); break; default: uiap_runtime_fault(); return; } }',
         'static u32 uiap_gpio_read(u32 pin)',
-        '{ switch(pin) { case 0u: case 1u: return (GPIOA_INDR>>(pin+1u))&1u; case 2u: case 3u: case 4u: case 5u: case 6u: case 7u: case 8u: case 9u: return (GPIOC_INDR>>(pin-2u))&1u; default: return (GPIOD_INDR>>(pin-10u))&1u; } }',
+        '{ switch(pin) { case 0u: case 1u: return (GPIOA_INDR>>(pin+1u))&1u; case 2u: case 3u: case 4u: case 5u: case 6u: case 7u: case 8u: case 9u: return (GPIOC_INDR>>(pin-2u))&1u; case 10u: case 11u: case 12u: return (GPIOD_INDR>>(pin-10u))&1u; default: uiap_runtime_fault(); return 0u; } }',
         '',
         'static void uiap_wait_milliseconds(u32 milliseconds);',
         '',
@@ -178,6 +204,17 @@ export function generateC(ir) {
         '    uiap_init();'
     ];
     const emit = (nodes, level) => {
+        const orderedArgs = (args, level) => {
+            if (!args.some(expressionHasRead)) return args.map(value => value?.type ? lowerExpressionToC(value, variableInfo) : String(value));
+            let offset = 0;
+            return args.map(value => {
+                if (!value?.type) return String(value);
+                const slot = offset + expressionTempCount(value);
+                lines.push(`${indent(level)}uiap_expr_tmp[${slot}] = (${lowerExpressionToC(value, variableInfo, offset)});`);
+                offset = slot + 1;
+                return `uiap_expr_tmp[${slot}]`;
+            });
+        };
         for (const node of nodes || []) {
             if (node.type === 'neoSetColor' || node.type === 'neoSetRange' || node.type === 'neoFill') {
                 if (ir.version === 1 || node.rgb !== undefined) validateRgbLiteral(node.rgb, node);
@@ -206,16 +243,15 @@ export function generateC(ir) {
                 else if (node.brightness >= 0 && node.brightness <= 100) lines.push(`${indent(level)}neo_set_brightness(${node.brightness}u); neo_auto_show();`);
             } else if (node.type === 'neoSetColor' && (Number.isInteger(node.index) || node.index?.type) && (Array.isArray(node.rgb) || node.color?.type)) {
                 if (node.color?.type) {
-                    const index = node.index?.type ? lowerExpressionToC(node.index, variableInfo) : String(node.index + 1);
-                    lines.push(`${indent(level)}neo_set_color(${index}, ${lowerExpressionToC(node.color, variableInfo)});`);
+                    const [index, color] = orderedArgs([node.index?.type ? node.index : node.index + 1, node.color], level);
+                    lines.push(`${indent(level)}neo_set_color(${index}, ${color});`);
                 } else if (node.index?.type) {
-                    const index = lowerExpressionToC(node.index, variableInfo);
-                    lines.push(`${indent(level)}neo_set_rgb(${index}, ${node.rgb[0]}, ${node.rgb[1]}, ${node.rgb[2]});`);
+                    const [index, ...rgb] = orderedArgs([node.index, ...node.rgb], level);
+                    lines.push(`${indent(level)}neo_set_rgb(${index}, ${rgb.join(', ')});`);
                 } else if (node.index === -1) { /* Out of range follows normal firmware's no-op behavior. */ }
                 else if (node.index >= 0 && node.index < 64) lines.push(`${indent(level)}neo_set_rgb(${node.index + 1}, ${node.rgb[0]}, ${node.rgb[1]}, ${node.rgb[2]});`);
             } else if (node.type === 'neoSetRgb' && (Number.isInteger(node.index) || node.index?.type) && Array.isArray(node.rgb) && node.rgb.length === 3) {
-                const index = node.index?.type ? lowerExpressionToC(node.index, variableInfo) : String(node.index);
-                const rgb = node.rgb.map(value => value?.type ? lowerExpressionToC(value, variableInfo) : String(value));
+                const [index, ...rgb] = orderedArgs([node.index, ...node.rgb], level);
                 lines.push(`${indent(level)}neo_set_rgb(${index}, ${rgb.join(', ')});`);
             } else if (node.type === 'neoBatch' && Array.isArray(node.body)) {
                 const containsBegin = nodes => nodes.some(child => child.type === 'neoBegin' || (child.body && containsBegin(child.body)) || (child.elseBody && containsBegin(child.elseBody)));
@@ -226,13 +262,12 @@ export function generateC(ir) {
             } else if (node.type === 'neoSeen' && Number.isInteger(node.order) && node.order >= 0 && node.order <= 5) {
                 lines.push(indent(level) + 'neo_set_order(' + node.order + 'u);');
             } else if (node.type === 'neoSetHsv' && (Number.isInteger(node.index) || node.index?.type) && Array.isArray(node.hsv) && node.hsv.length === 3) {
-                const index = node.index?.type ? lowerExpressionToC(node.index, variableInfo) : String(node.index);
-                const hsv = node.hsv.map(value => value?.type ? lowerExpressionToC(value, variableInfo) : String(value));
+                const [index, ...hsv] = orderedArgs([node.index, ...node.hsv], level);
                 lines.push(indent(level) + 'neo_set_hsv(' + index + ', ' + hsv.join(', ') + ');');
             } else if (node.type === 'neoSetRange' && (Number.isInteger(node.index) || node.index?.type) && (Number.isInteger(node.count) || node.count?.type) && (Array.isArray(node.rgb) || node.color?.type)) {
-                const index = node.index?.type ? lowerExpressionToC(node.index, variableInfo) : String(node.index);
-                const count = node.count?.type ? lowerExpressionToC(node.count, variableInfo) : String(node.count);
-                if (node.color?.type) lines.push(`${indent(level)}neo_set_range_color(${index}, ${count}, ${lowerExpressionToC(node.color, variableInfo)});`);
+                const args = orderedArgs(node.color?.type ? [node.index, node.count, node.color] : [node.index, node.count], level);
+                const [index, count] = args;
+                if (node.color?.type) lines.push(`${indent(level)}neo_set_range_color(${index}, ${count}, ${args[2]});`);
                 else lines.push(`${indent(level)}neo_set_range(${index}, ${count}, ${node.rgb[0]}u, ${node.rgb[1]}u, ${node.rgb[2]}u);`);
             } else if (node.type === 'neoDim' && (Number.isInteger(node.percent) || node.percent?.type)) {
                 const percent = node.percent?.type ? lowerExpressionToC(node.percent, variableInfo) : String(node.percent);

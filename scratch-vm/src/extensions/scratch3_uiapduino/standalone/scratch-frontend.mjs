@@ -1,7 +1,7 @@
 const extensionPrefix = 'uiapduino_';
 const MAX_REPEAT_COUNT = 1000000;
 const MAX_WAIT_MILLISECONDS = 0xFFFFFFFF;
-import {analogReadExpression, binaryExpression, booleanExpression, colorExpression, digitalReadExpression, numberExpression, unaryExpression, validateExpression, variableExpression} from './expression.mjs';
+import {analogReadExpression, binaryExpression, booleanExpression, colorExpression, digitalReadExpression, numberExpression, unaryExpression, validateExpression, variableExpression, visitIrTree} from './expression.mjs';
 import {standaloneExtensionOpcodes} from './block-support.mjs';
 import {getDigitalPin, getPwmPin, getAnalogChannel} from './board-pins.mjs';
 
@@ -271,20 +271,12 @@ export function scratchToIR(targets) {
         const target = (targets || []).find(candidate => candidate.name === script.target) || {name: script.target, blocks: {}};
         const uses = [];
         let neoPixel = false;
-        const visitExpression = expression => {
-            if (!expression || typeof expression !== 'object') return;
-            if (expression.type === 'digitalRead') uses.push({kind: 'gpio', pin: expression.pin, blockId: expression.sourceBlockId, channel: null});
-            if (expression.type === 'analogRead') uses.push({kind: 'adc', pin: getAnalogChannel(expression.channel)?.pin, blockId: expression.sourceBlockId, channel: expression.channel});
-            for (const key of ['left', 'right', 'operand', 'index']) visitExpression(expression[key]);
-        };
-        const visitNodes = nodes => nodes.forEach(node => {
+        visitIrTree(script.body, node => {
             if (node.type === 'neoBegin') neoPixel = true;
             if (['pinMode', 'digitalWrite', 'analogWrite'].includes(node.type)) uses.push({kind: node.type === 'analogWrite' ? 'pwm' : 'gpio', pin: node.pin, blockId: node.sourceBlockId, channel: null});
-            for (const value of Object.values(node)) if (value && typeof value === 'object') visitExpression(value);
-            if (node.body) visitNodes(node.body);
-            if (node.elseBody) visitNodes(node.elseBody);
+            if (node.type === 'digitalRead') uses.push({kind: 'gpio', pin: node.pin, blockId: node.sourceBlockId, channel: null});
+            if (node.type === 'analogRead') uses.push({kind: 'adc', pin: getAnalogChannel(node.channel)?.pin, blockId: node.sourceBlockId, channel: node.channel});
         });
-        visitNodes(script.body);
         return {target, uses, neoPixel};
     });
     for (const {target, uses, neoPixel} of resources) {
@@ -492,12 +484,11 @@ function parseStatement(block, input, target, errors, variableMap = new Map(), b
     if (opcode === 'pinMode' || opcode === 'digitalWrite' || opcode === 'analogWrite') {
         const pin = literal(input('PIN')) ?? Number(fieldValue(block, 'PIN'));
         if (!Number.isInteger(pin) || !getDigitalPin(pin)) {
-            errors.push(issue(block, target, '初期ランタイムはUIAPduinoのD2/PC0だけを出力に使えます。'));
+            errors.push(issue(block, target, `PIN must be a supported fixed GPIO number D0..D12; got D${String(pin)}. Reserved or dynamic pins are rejected.`));
             return null;
         }
         if (opcode === 'pinMode') {
             const mode = literal(input('MODE')) ?? Number(fieldValue(block, 'MODE'));
-            if (![0, 1, 2].includes(mode)) { errors.push(issue(block, target, `pinMode MODE must be 0, 1, or 2; got ${String(mode)}.`)); return null; }
             if (![0, 1, 2].includes(mode)) { errors.push(issue(block, target, `pinMode MODE must be 0, 1, or 2; got ${String(mode)}.`)); return null; }
             return {type: 'pinMode', pin, mode, sourceBlockId: block.id};
         }

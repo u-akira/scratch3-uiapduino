@@ -6,9 +6,12 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {generateC} from './c-generator.mjs';
 import {
+    analogReadExpression,
     binaryExpression,
     colorExpression,
     booleanExpression,
+    digitalReadExpression,
+    expressionTempCount,
     numberExpression,
     unaryExpression,
     validateExpression,
@@ -178,6 +181,103 @@ test('IR v2 rejects invalid numeric literals and malformed statements before C i
 test('IR v1 keeps its legacy raw-C condition path and reports the actual version', () => {
     const legacy = {version: 1, scripts: [{event: 'greenFlag', body: [{type: 'if', condition: '1', body: []}]}]};
     assert.match(generateC(legacy), /Generated from Scratch IR v1/);
+    const legacyOutput = pin => ({version: 1, scripts: [{event: 'greenFlag', body: [{type: 'pinMode', pin, mode: 1}]}]});
+    assert.throws(() => generateC(legacyOutput(14)), /legacy pinMode.*only D2 output/);
+    assert.throws(() => generateC({...legacy, scripts: [{event: 'greenFlag', body: [{type: 'pinMode', pin: 2, mode: 0}]}]}), /only D2 output mode 1/);
+    assert.throws(() => generateC(legacyOutput(3)), /only D2 output mode 1/);
+    assert.throws(() => generateC({...legacy, scripts: [{event: 'greenFlag', body: [{type: 'digitalWrite', pin: -1, value: 1}]}]}), /legacy digitalWrite pin D-1/);
+    assert.throws(() => generateC({...legacy, scripts: [{event: 'greenFlag', body: [{type: 'analogWrite', pin: 5, value: 1}]}]}), /IR v1 does not support analogWrite/);
     const v2 = {version: 2, variables: [], scripts: [{event: 'greenFlag', body: []}]};
     assert.match(generateC(v2), /Generated from Scratch IR v2/);
+});
+
+test('sensor expressions sequence nested reads and preserve logical short circuit in host C', t => {
+    const nested = binaryExpression('multiply',
+        binaryExpression('add', analogReadExpression(0, 'a0'), analogReadExpression(1, 'a1'), 'number', 'sum'),
+        analogReadExpression(2, 'a2'), 'number', 'product');
+    const digitalAnd = binaryExpression('and', digitalReadExpression(3, 'd3'), digitalReadExpression(4, 'd4'), 'boolean', 'and-digital');
+    const shortCircuit = binaryExpression('and', booleanExpression(false, 'false'), digitalReadExpression(5, 'never-read'), 'boolean', 'and');
+    const waitIr = {version: 2, variables: [], scripts: [{event: 'greenFlag', body: [{type: 'waitUntil', sourceBlockId: 'wait', condition: binaryExpression('gt', analogReadExpression(0, 'wait-adc'), numberExpression(0, 'zero'), 'boolean', 'wait-gt')}]}]};
+    const waitLine = generateC(waitIr).split('\n').find(line => line.includes('uiap_wait_milliseconds(33u)'))?.trim();
+    assert.ok(waitLine);
+    assert.equal(expressionTempCount(nested), 4);
+    assert.match(lowerExpressionToC(nested), /uiap_expr_tmp\[2\]/);
+    if (process.platform !== 'win32') return t.skip('MSVC host compiler harness is Windows-only.');
+    const vswhere = path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Microsoft Visual Studio', 'Installer', 'vswhere.exe');
+    const vs = spawnSync(vswhere, ['-latest', '-products', '*', '-property', 'installationPath'], {encoding: 'utf8', windowsHide: true});
+    if (vs.status !== 0 || !vs.stdout.trim()) return t.skip('Visual Studio host compiler is unavailable.');
+    const vcvars = path.join(vs.stdout.trim(), 'VC', 'Auxiliary', 'Build', 'vcvars64.bat');
+    const directory = mkdtempSync(path.join(tmpdir(), 'uiap-expression-order-'));
+    try {
+        const sourcePath = path.join(directory, 'expression_order.c');
+        const executablePath = path.join(directory, 'expression_order.exe');
+        const batchPath = path.join(directory, 'build.cmd');
+        const helpers = checkedArithmeticC().replace('static void uiap_runtime_fault(void) { for (;;) { } }', 'static void uiap_runtime_fault(void) { exit(86); }');
+        const source = [
+            '#include <stdio.h>', '#include <stdlib.h>',
+            'typedef unsigned int u32;', 'static int uiap_expr_tmp[32]; static u32 order[16]; static int reads,wait_mode,delay_calls; static u32 gpio_bits=24u;',
+            helpers,
+            'static u32 uiap_adc_read(u32 channel) { order[reads++]=channel; if(wait_mode) return reads>1?1u:0u; return (channel+1u)*10u; }',
+            'static u32 uiap_gpio_read(u32 pin) { order[reads++]=100u+pin; return (gpio_bits>>pin)&1u; }',
+            'static void uiap_wait_milliseconds(u32 ms) { (void)ms; ++delay_calls; }',
+            `int main(void) { int value=${lowerExpressionToC(nested)}; if(value!=900 || reads!=3 || order[0]!=0u || order[1]!=1u || order[2]!=2u) return 1;`,
+            'reads=0; if(!(' + lowerExpressionToC(digitalAnd) + ')) return 2; if(reads!=2 || order[0]!=103u || order[1]!=104u) return 3;',
+            'reads=0; if(' + lowerExpressionToC(shortCircuit) + ' || reads!=0) return 4;',
+            'reads=0; if(!(1 || uiap_gpio_read(6u)) || reads!=0) return 5;',
+            'reads=0; wait_mode=1; delay_calls=0; ' + waitLine + ' if(reads!=2 || delay_calls!=1) return 6;',
+            'puts("sensor read ordering and short circuit passed"); return 0; }'
+        ].join('\n');
+        writeFileSync(sourcePath, source);
+        writeFileSync(batchPath, `@echo off\r\ncall "${vcvars}" >nul\r\nif errorlevel 1 exit /b 1\r\ncl /nologo /TC /O2 "${sourcePath}" /Fe:"${executablePath}"\r\nexit /b %errorlevel%\r\n`);
+        const build = spawnSync('cmd.exe', ['/d', '/c', batchPath], {encoding: 'utf8', windowsHide: true});
+        assert.equal(build.status, 0, `host C compile failed:\n${build.stdout}\n${build.stderr}`);
+        const run = spawnSync(executablePath, [], {encoding: 'utf8', windowsHide: true});
+        assert.equal(run.status, 0, `host C read ordering failed: ${run.stderr}`);
+        assert.match(run.stdout, /passed/);
+        t.diagnostic(run.stdout.trim());
+    } finally {
+        rmSync(directory, {recursive: true, force: true});
+    }
+});
+
+test('multi-ADC NeoPixel arguments are staged in distinct slots and read left-to-right in host C', t => {
+    const ir = {version: 2, variables: [], scripts: [{event: 'greenFlag', body: [
+        {type: 'neoBegin', count: 1, brightness: 100, sourceBlockId: 'begin'},
+        {type: 'neoSetRgb', index: analogReadExpression(3, 'dynamic-index'), rgb: [analogReadExpression(0, 'red'), analogReadExpression(1, 'green'), analogReadExpression(2, 'blue')], sourceBlockId: 'rgb'}
+    ]}]};
+    const body = generateC(ir).split('\n');
+    const callIndex = body.findIndex(line => line.includes('neo_set_rgb(uiap_expr_tmp[0], uiap_expr_tmp[1], uiap_expr_tmp[2], uiap_expr_tmp[3])'));
+    assert.ok(callIndex > 2);
+    const staged = body.slice(callIndex - 4, callIndex).map(line => line.match(/uiap_expr_tmp\[(\d+)\]/)?.[1]);
+    assert.deepEqual(staged, ['0', '1', '2', '3']);
+    if (process.platform !== 'win32') return t.skip('MSVC host compiler harness is Windows-only.');
+    const vswhere = path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Microsoft Visual Studio', 'Installer', 'vswhere.exe');
+    const vs = spawnSync(vswhere, ['-latest', '-products', '*', '-property', 'installationPath'], {encoding: 'utf8', windowsHide: true});
+    if (vs.status !== 0 || !vs.stdout.trim()) return t.skip('Visual Studio host compiler is unavailable.');
+    const vcvars = path.join(vs.stdout.trim(), 'VC', 'Auxiliary', 'Build', 'vcvars64.bat');
+    const directory = mkdtempSync(path.join(tmpdir(), 'uiap-neopixel-adc-order-'));
+    try {
+        const sourcePath = path.join(directory, 'neopixel_adc_order.c');
+        const executablePath = path.join(directory, 'neopixel_adc_order.exe');
+        const batchPath = path.join(directory, 'build.cmd');
+        const source = [
+            '#include <stdio.h>', 'typedef unsigned int u32;',
+            'static int uiap_expr_tmp[8], reads, order[4], index_value, rgb_values[3];',
+            'static u32 uiap_adc_read(u32 channel) { order[reads++]=(int)channel; return (channel+1u)*10u; }',
+            'static void neo_set_rgb(int index,int r,int g,int b) { index_value=index; rgb_values[0]=r; rgb_values[1]=g; rgb_values[2]=b; }',
+            'int main(void) {', ...body.slice(callIndex - 4, callIndex).map(line => line.trim()), body[callIndex].trim(),
+            'if(reads!=4 || order[0]!=3 || order[1]!=0 || order[2]!=1 || order[3]!=2 || index_value!=40 || rgb_values[0]!=10 || rgb_values[1]!=20 || rgb_values[2]!=30) return 1;',
+            'puts("NeoPixel ADC argument order passed"); return 0; }'
+        ].join('\n');
+        writeFileSync(sourcePath, source);
+        writeFileSync(batchPath, `@echo off\r\ncall "${vcvars}" >nul\r\nif errorlevel 1 exit /b 1\r\ncl /nologo /TC /O2 "${sourcePath}" /Fe:"${executablePath}"\r\nexit /b %errorlevel%\r\n`);
+        const build = spawnSync('cmd.exe', ['/d', '/c', batchPath], {encoding: 'utf8', windowsHide: true});
+        assert.equal(build.status, 0, `host C compile failed:\n${build.stdout}\n${build.stderr}`);
+        const run = spawnSync(executablePath, [], {encoding: 'utf8', windowsHide: true});
+        assert.equal(run.status, 0, `host C NeoPixel ADC argument order failed: ${run.stderr}`);
+        assert.match(run.stdout, /passed/);
+        t.diagnostic(run.stdout.trim());
+    } finally {
+        rmSync(directory, {recursive: true, force: true});
+    }
 });

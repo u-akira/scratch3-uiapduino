@@ -39,7 +39,22 @@ const fixtures = {
     'adc-neopixel': script([
         {type: 'neoBegin', count: 2, brightness: 100, sourceBlockId: 'neo-begin'},
         {type: 'neoBrightness', brightness: adc(0, 'adc-a0'), sourceBlockId: 'brightness'},
-        {type: 'neoSetHsv', index: number(0), hsv: [adc(1, 'adc-a1'), number(100), adc(2, 'adc-a2')], sourceBlockId: 'hsv'}
+        {type: 'neoSetHsv', index: number(1), hsv: [adc(1, 'adc-a1'), number(100), adc(2, 'adc-a2')], sourceBlockId: 'hsv'}
+    ]),
+    'adc-rgb-hsv': script([
+        {type: 'neoBegin', count: 2, brightness: 100, sourceBlockId: 'neo-begin'},
+        {type: 'neoSetRgb', index: number(1, 'rgb-index'), rgb: [adc(0, 'red-a0'), adc(1, 'green-a1'), adc(2, 'blue-a2')], sourceBlockId: 'rgb'},
+        {type: 'neoSetHsv', index: number(2, 'hsv-index'), hsv: [adc(0, 'hue-a0'), adc(1, 'sat-a1'), adc(2, 'value-a2')], sourceBlockId: 'hsv'}
+    ]),
+    'adc-multi-expression': script([
+        {type: 'neoBegin', count: 2, brightness: 100, sourceBlockId: 'neo-begin'},
+        {type: 'neoSetRgb', index: adc(3, 'rgb-index-a3'), rgb: [
+            binary('add', adc(0, 'red-left'), adc(1, 'red-right'), 'number', 'red-sum'),
+            adc(2, 'green-a2'), adc(3, 'blue-a3')
+        ], sourceBlockId: 'rgb'},
+        {type: 'if', sourceBlockId: 'if', condition: binary('gt', binary('add', adc(0, 'condition-left'), adc(1, 'condition-right'), 'number', 'condition-sum'), adc(2, 'condition-threshold'), 'boolean', 'condition-gt'), body: [
+            {type: 'waitUntil', sourceBlockId: 'wait-until', condition: binary('gt', adc(3, 'wait-current'), number(0, 'zero'), 'boolean', 'wait-condition')}
+        ]}
     ]),
     'adc-pwm': script([
         {type: 'analogWrite', pin: 5, value: adc(0, 'adc-a0'), sourceBlockId: 'pwm-tim1'},
@@ -50,7 +65,7 @@ const fixtures = {
         {type: 'neoBegin', count: 4, brightness: 50, sourceBlockId: 'neo-begin'},
         {type: 'analogWrite', pin: 5, value: adc(0, 'adc-pwm'), sourceBlockId: 'pwm'},
         {type: 'if', sourceBlockId: 'if', condition: binary('and', digital(3, 'digital'), binary('gt', adc(2, 'adc-color'), number(100), 'boolean', 'compare'), 'boolean', 'and'), body: [
-            {type: 'neoSetHsv', index: number(0), hsv: [adc(1, 'adc-hue'), number(100), number(100)], sourceBlockId: 'hsv'}
+            {type: 'neoSetHsv', index: number(1), hsv: [adc(1, 'adc-hue'), number(100), number(100)], sourceBlockId: 'hsv'}
         ]}
     ]),
     empty: script([])

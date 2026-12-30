@@ -6,6 +6,8 @@
 - [Standalone compiler design](standalone-compiler-design.md) describes the active frontend, IR, generator, runtime and Xcratch integration.
 - [Phase 3 implementation record](standalone-compiler-phase3-plan.md) contains the current board mapping, WCH source references and Wasm resource table.
 - [Phase 2 hardware checks](standalone-compiler-phase2-hardware-test.md) and [Phase 3 hardware checks](standalone-compiler-phase3-hardware-test.md) are the pending board validation procedures.
+- [Phase 4 implementation plan](standalone-compiler-phase4-plan.md) records servo, HC-SR04, integer-distance and timer-conflict rules. [Phase 4 hardware checks](standalone-compiler-phase4-hardware-test.md) gives Scratch blocks, wiring and safety notes; physical checks remain pending.
+- [Compiler milestones](standalone-compiler-milestones.md) and [compiler tasks](standalone-compiler-tasks.md) summarize the current phase state.
 - [Standalone operation UI](standalone-operation-ui.md) documents the local browser workflow.
 - The feature specifications cover [flash blocks](scratch3-uiapduino-flash-block-spec.md), [NeoPixel blocks](scratch3-uiapduino-neopixel-blocks-spec.md), [keyboard blocks](scratch3-uiapduino-keyboard-blocks-spec.md), [firmware management](firmware-management-blocks.md), and [WebHID peripheral connection](scratch3-webhid-peripheral-connection-flow-spec.md).
 - [V1.4 firmware recovery](restore-firmware-seamless-v14.md) records the board recovery route.

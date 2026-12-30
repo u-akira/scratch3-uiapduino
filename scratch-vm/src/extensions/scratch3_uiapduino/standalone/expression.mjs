@@ -5,7 +5,7 @@ export const expressionValueTypes = Object.freeze({
     BOOLEAN: 'boolean',
     COLOR: 'color'
 });
-import {getAnalogChannel, getDigitalPin, getPwmPin} from './board-pins.mjs';
+import {getAnalogChannel, getDigitalPin, getPwmPin, getServoPin} from './board-pins.mjs';
 
 export const expressionIrVersion = 2;
 
@@ -42,11 +42,15 @@ export function analogReadExpression(channel, sourceBlockId) {
     return {type: 'analogRead', valueType: 'number', channel, sourceBlockId};
 }
 
+export function distanceReadExpression(sourceBlockId) {
+    return {type: 'distanceRead', valueType: 'number', sourceBlockId};
+}
+
 export function unaryExpression(operator, operand, valueType, sourceBlockId) {
     return {type: 'unary', operator, operand, valueType, sourceBlockId};
 }
 
-const expressionTypes = new Set(['number', 'boolean', 'variable', 'binary', 'unary', 'digitalRead', 'analogRead', 'neoGetColor']);
+const expressionTypes = new Set(['number', 'boolean', 'variable', 'binary', 'unary', 'digitalRead', 'analogRead', 'distanceRead', 'neoGetColor']);
 
 // One traversal rule for typed expressions, statement trees, branch arrays, RGB/HSV arrays,
 // and arbitrary nested substack fields. Visitors may ignore objects they do not recognize.
@@ -63,7 +67,7 @@ export function visitIrTree(value, visitor, path = 'ir') {
 export function expressionHasRead(expression) {
     let found = false;
     visitIrTree(expression, node => {
-        if (node.type === 'analogRead' || node.type === 'digitalRead') found = true;
+        if (node.type === 'analogRead' || node.type === 'digitalRead' || node.type === 'distanceRead') found = true;
     });
     return found;
 }
@@ -95,6 +99,10 @@ export function validateExpression(expression, variables = new Map(), path = 'ex
     }
     if (expression.type === 'analogRead') {
         if (expression.valueType !== 'number' || !Number.isInteger(expression.channel) || expression.channel < 0 || expression.channel > 3) return fail('invalid ADC channel');
+        return {valid: true, valueType: 'number'};
+    }
+    if (expression.type === 'distanceRead') {
+        if (expression.valueType !== 'number') return fail('distanceRead must have number valueType');
         return {valid: true, valueType: 'number'};
     }
     if (expression.type === 'variable') {
@@ -139,7 +147,7 @@ export function validateProgramIR(ir) {
     }
     const script = ir.scripts[0];
     if (!script || typeof script !== 'object' || script.event !== 'greenFlag' || !Array.isArray(script.body)) return {valid: false, path: 'scripts[0]', message: 'expected greenFlag script body'};
-    const fail = (path, message) => ({valid: false, path, message});
+    const fail = (path, message, sourceBlockId) => ({valid: false, path, message, ...(sourceBlockId ? {sourceBlockId} : {})});
     const ids = new Set();
     const symbols = new Set();
     for (let i = 0; i < ir.variables.length; i++) {
@@ -175,6 +183,7 @@ export function validateProgramIR(ir) {
     const allowedFields = {
         setVariable: ['variableId', 'value'], changeVariable: ['variableId', 'value'],
         pinMode: ['pin', 'mode'], digitalWrite: ['pin', 'value'], analogWrite: ['pin', 'value'],
+        servo: ['pin', 'angle'], servoConfig: ['freqHz', 'minUs', 'maxUs'], distanceConfig: ['echo', 'trig'],
         neoBegin: ['count', 'brightness'], neoBrightness: ['brightness'],
         neoSetColor: ['index', 'rgb', 'color'], neoSetRgb: ['index', 'rgb'], neoSetRange: ['index', 'count', 'rgb', 'color'], neoDim: ['percent'], neoSetHsv: ['index', 'hsv'], neoSeen: ['order'], neoBatch: ['body'], neoFill: ['rgb', 'color'], neoShow: [], neoClear: [],
         neoRainbow: ['offset'], neoShift: ['step'], wait: ['seconds'],
@@ -210,6 +219,20 @@ export function validateProgramIR(ir) {
             case 'analogWrite':
                 if (!getPwmPin(node.pin)) return fail(`${nodePath}.pin`, 'pin has no supported PWM output');
                 checked = numeric(node.value, `${nodePath}.value`); if (!checked.valid) return checked;
+                break;
+            case 'servo':
+                if (!getServoPin(node.pin)) return fail(`${nodePath}.pin`, 'unsupported or reserved servo pin');
+                checked = numeric(node.angle, `${nodePath}.angle`); if (!checked.valid) return checked;
+                break;
+            case 'servoConfig':
+                if (!Number.isInteger(node.freqHz) || node.freqHz < 1 || node.freqHz > 500 ||
+                    !Number.isInteger(node.minUs) || !Number.isInteger(node.maxUs) ||
+                    node.minUs < 1 || node.maxUs < 1 || node.minUs >= Math.floor(1000000 / node.freqHz) || node.maxUs >= Math.floor(1000000 / node.freqHz)) {
+                    return fail(nodePath, 'invalid servo frequency or pulse endpoints; both pulse widths must fit within the timer period');
+                }
+                break;
+            case 'distanceConfig':
+                if (!getDigitalPin(node.echo) || !getDigitalPin(node.trig) || node.echo === node.trig || node.echo === 8 || node.trig === 8) return fail(nodePath, 'invalid, reserved, identical, or NeoPixel-conflicting distance pins');
                 break;
             case 'neoBegin':
                 checked = numeric(node.count, `${nodePath}.count`, {expressionAllowed: false, min: 1, max: 64}); if (!checked.valid) return checked;
@@ -311,19 +334,86 @@ export function validateProgramIR(ir) {
     if (!checkedProgram.valid) return checkedProgram;
     let usesNeo = false;
     const gpioUses = [];
+    const pwmUses = [];
     const adcUses = [];
+    const servoUses = [];
+    const distanceConfigs = [];
+    let usesDistance = false;
+    const servoConfigs = [];
     visitIrTree(script.body, (node, path) => {
         if (node.type === 'neoBegin') usesNeo = true;
         if (['pinMode', 'digitalWrite', 'analogWrite'].includes(node.type)) gpioUses.push({pin: node.pin, path: `${path}.pin`});
+        if (node.type === 'analogWrite') pwmUses.push({pin: node.pin, sourceBlockId: node.sourceBlockId});
         if (node.type === 'digitalRead') gpioUses.push({pin: node.pin, path});
-        if (node.type === 'analogRead') adcUses.push({channel: node.channel, path});
+        if (node.type === 'analogRead') adcUses.push({channel: node.channel, path, sourceBlockId: node.sourceBlockId});
+        if (node.type === 'servo') servoUses.push({pin: node.pin, path, sourceBlockId: node.sourceBlockId});
+        if (node.type === 'servoConfig') servoConfigs.push(node);
+        if (node.type === 'distanceConfig') distanceConfigs.push(node);
+        if (node.type === 'distanceRead') usesDistance = true;
     }, 'scripts[0].body');
     if (usesNeo && gpioUses.some(use => use.pin === 8)) return fail('ir', 'D8/PC6 is reserved while NeoPixel is enabled');
+    for (const servo of servoUses) {
+        const conflict = gpioUses.find(use => use.pin === servo.pin);
+        if (conflict) return fail(servo.path, `servo D${servo.pin} conflicts with GPIO/PWM use on the same physical pin`, servo.sourceBlockId);
+    }
     for (const adc of adcUses) {
         const pin = getAnalogChannel(adc.channel)?.pin;
         if (gpioUses.some(use => use.pin === pin)) return fail(adc.path, `ADC A${adc.channel} shares D${pin}; this program also configures or reads it as GPIO/PWM`);
+        if (servoUses.some(use => use.pin === pin)) return fail(adc.path, `ADC A${adc.channel} shares D${pin} with servo output`, adc.sourceBlockId);
+    }
+    const distancePins = distanceConfigs.flatMap(config => [config.echo, config.trig]);
+    if (usesDistance) distancePins.push(3, 4);
+    for (const pin of distancePins) {
+        if (usesNeo && pin === 8) return fail('ir', 'D8/PC6 is reserved while NeoPixel is enabled');
+        if (gpioUses.some(use => use.pin === pin)) return fail('ir', `distance sensor pin D${pin} conflicts with GPIO/PWM use`, distanceConfigs.find(config => config.echo === pin || config.trig === pin)?.sourceBlockId);
+        if (servoUses.some(use => use.pin === pin)) return fail(servoUses.find(use => use.pin === pin).path, `distance sensor pin D${pin} conflicts with servo output`, servoUses.find(use => use.pin === pin).sourceBlockId);
+        const adc = adcUses.find(use => getAnalogChannel(use.channel)?.pin === pin);
+        if (adc) return fail(adc.path, `ADC A${adc.channel} shares D${pin} with the distance sensor`, adc.sourceBlockId);
+    }
+    const timers = new Map();
+    const statements = allStatementNodes(script.body);
+    const firstServo = statements.findIndex(node => node.type === 'servo');
+    const firstServoConfig = statements.findIndex(node => node.type === 'servoConfig');
+    const hasConditionalConfig = statements.some(node => ['if', 'repeat', 'repeatUntil', 'forever'].includes(node.type) && allStatementNodes([...(node.body || []), ...(node.elseBody || [])]).some(child => child.type === 'servoConfig'));
+    const servoFrequencies = new Set(servoConfigs.map(config => config.freqHz));
+    if (firstServo < 0 || firstServoConfig < 0 || firstServo < firstServoConfig || hasConditionalConfig) servoFrequencies.add(50);
+    const addTimerUse = (pin, frequency, path, kind) => {
+        const output = kind === 'servo' ? getServoPin(pin) : getPwmPin(pin);
+        if (!output) return;
+        const timer = kind === 'servo' ? output.timer : output.pwm;
+        const uses = timers.get(timer) || [];
+        uses.push({frequency, path, kind, pin});
+        timers.set(timer, uses);
+    };
+    for (const node of allStatementNodes(script.body)) {
+        if (node.type === 'analogWrite') addTimerUse(node.pin, 1000, node.sourceBlockId, 'PWM');
+        if (node.type === 'servo') {
+            for (const frequency of servoFrequencies) addTimerUse(node.pin, frequency, node.sourceBlockId, 'servo');
+        }
+    }
+    for (const [timer, uses] of timers) {
+        const frequencies = new Set(uses.map(use => use.frequency));
+        if (frequencies.size > 1) return fail('ir', `${timer} is assigned conflicting PWM/servo frequencies: ${[...frequencies].join(', ')} Hz`, uses.find(use => use.kind === 'servo')?.path);
+    }
+    for (const servo of servoUses) {
+        const servoTimer = getServoPin(servo.pin)?.timer;
+        if (!servoTimer) continue;
+        for (const pwm of pwmUses) {
+            if (getPwmPin(pwm.pin)?.pwm !== servoTimer) continue;
+            const frequencies = [...servoFrequencies];
+            if (frequencies.some(frequency => frequency !== 1000)) return fail(servo.path, `${servoTimer} cannot provide 1 kHz PWM and servo frequency ${frequencies.join(', ')} Hz at the same time`, servo.sourceBlockId);
+        }
     }
     return {valid: true};
+}
+
+function allStatementNodes(nodes, result = []) {
+    for (const node of nodes || []) {
+        result.push(node);
+        if (Array.isArray(node.body)) allStatementNodes(node.body, result);
+        if (Array.isArray(node.elseBody)) allStatementNodes(node.elseBody, result);
+    }
+    return result;
 }
 
 export function lowerExpressionToC(expression, variables = new Map(), tempOffset = 0) {
@@ -340,6 +430,7 @@ export function lowerExpressionToC(expression, variables = new Map(), tempOffset
         if (node.type === 'neoGetColor') return `neo_get_color(${emit(node.index)})`;
         if (node.type === 'digitalRead') return `uiap_gpio_read(${node.pin}u)`;
         if (node.type === 'analogRead') return `uiap_adc_read(${node.channel}u)`;
+        if (node.type === 'distanceRead') return 'uiap_distance_read()';
         if (node.type === 'variable') {
             const symbol = variables instanceof Map ? variables.get(node.variableId).cName : variables[node.variableId].cName;
             if (!/^v_[A-Za-z0-9_]+$/.test(symbol || '')) throw new Error(`Invalid C symbol for variable ID ${node.variableId}.`);

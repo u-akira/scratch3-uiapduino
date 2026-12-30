@@ -84,4 +84,10 @@ The [Phase 3 plan](standalone-compiler-phase3-plan.md) records the board pin reg
 
 Pins D13/D14 are reserved for USB and D14 is also required for the V1.4 recovery route. D15/D16 are conservatively reserved for UIAPSerial and D17 for RESET. NeoPixel reserves D8/PC6 whenever `neoBegin` is present. ADC only accepts A0..A3 and conflicts with GPIO/PWM use of the same physical pad. PWM uses TIM1 default channels D0/D5/D6/D12 and TIM2 default D2; remapped timer routes are unsupported. The registry deliberately rejects pins whose safe use cannot be established.
 
+## Phase 4 servo and distance
+
+The [Phase 4 plan](standalone-compiler-phase4-plan.md) records the timer and integer-distance policy. The [hardware procedure](standalone-compiler-phase4-hardware-test.md) includes the Japanese Scratch blocks, wiring, external servo power, shared ground, Echo voltage check and restore procedure. The four opcodes are implemented in IR v2; physical servo and HC-SR04 operation remains unverified.
+
+Servo menu labels map as D2→TIM2_CH3, D5→TIM1_CH3, A1→D0/TIM1_CH2, A2→D6/TIM1_CH4, A3→D12/TIM1_CH1. TIM1/TIM2 each have one period shared across all active channels. PWM is fixed at 1 kHz, so it cannot share a timer with servo. Servo frequency is 1–500 Hz; pulse endpoints must be positive and shorter than the period. ADC and servo on D0/D6/D12 conflict. HC-SR04 defaults to Echo D3, Trig D4; all selected/default distance pins conflict with GPIO, ADC or servo use. D8/PC6 stays reserved by NeoPixel and D13+ remain reserved.
+
 Phase 2 local integrated Wasm fixture: `.text` 2,408 bytes, `.data` 0, `.bss` 404 bytes, BIN 2,408 bytes. With the 512-byte stack reservation RAM is 916 bytes. A no-NeoPixel program is `.text` 348 bytes, `.data` 0, `.bss` 0, showing link-time removal of the driver and buffers. No Phase 2 block has been written to hardware yet.

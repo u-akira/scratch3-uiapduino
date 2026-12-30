@@ -157,8 +157,33 @@ test('rejects executable event hats other than the green flag', () => {
 
 test('shared support registry contains exactly the standalone extension statement opcodes', () => {
     assert.deepEqual([...standaloneExtensionOpcodes].sort(), [
-        'analogA0', 'analogA1', 'analogA2', 'analogA3', 'analogRead', 'analogWrite', 'digitalRead', 'digitalWrite', 'neoBatch', 'neoBegin', 'neoBrightness', 'neoClear', 'neoDim', 'neoFill', 'neoGetColor', 'neoRainbow', 'neoSeen', 'neoSetColor', 'neoSetHsv', 'neoSetRange', 'neoSetRgb', 'neoShift', 'neoShow', 'pinMode'
+        'analogA0', 'analogA1', 'analogA2', 'analogA3', 'analogRead', 'analogWrite', 'digitalRead', 'digitalWrite', 'distance', 'distanceConfig', 'neoBatch', 'neoBegin', 'neoBrightness', 'neoClear', 'neoDim', 'neoFill', 'neoGetColor', 'neoRainbow', 'neoSeen', 'neoSetColor', 'neoSetHsv', 'neoSetRange', 'neoSetRgb', 'neoShift', 'neoShow', 'pinMode', 'servo', 'servoConfig'
     ]);
+});
+
+test('frontend lowers servo settings, silkscreen pin menu, ADC angle expression, and nested distance reporter', () => {
+    const target = {name: 'Stage', blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'servo-config', {}, {}, true),
+        'servo-config': block('servo-config', 'uiapduino_servoConfig', 'distance-config', {FREQ: [4, '50'], MIN: [4, '500'], MAX: [4, '2270']}),
+        'distance-config': block('distance-config', 'uiapduino_distanceConfig', 'servo', {ECHO: [4, '3'], TRIG: [4, '4']}),
+        servo: block('servo', 'uiapduino_servo', 'wait-until', {PIN: [1, 'servo-pin'], ANGLE: [2, 'adc-angle']}),
+        'servo-pin': block('servo-pin', 'uiapduino_menu_SERVO_PIN', null, {}, {PIN: ['0', null]}),
+        'adc-angle': block('adc-angle', 'uiapduino_analogA0'),
+        'wait-until': block('wait-until', 'control_wait_until', null, {CONDITION: [2, 'condition']}),
+        condition: block('condition', 'operator_gt', null, {OPERAND1: [2, 'distance'], OPERAND2: [4, '10']}),
+        distance: block('distance', 'uiapduino_distance')
+    }};
+    const {ir, errors} = scratchToIR([target]);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(ir.scripts[0].body.map(node => node.type), ['servoConfig', 'distanceConfig', 'servo', 'waitUntil']);
+    assert.equal(ir.scripts[0].body[2].pin, 0);
+    assert.equal(ir.scripts[0].body[2].angle.type, 'analogRead');
+    assert.equal(ir.scripts[0].body[3].condition.left.type, 'distanceRead');
+    const code = generateC(ir);
+    assert.match(code, /uiap_servo_config\(50u,500u,2270u\)/);
+    assert.match(code, /uiap_distance_config\(3u,4u\)/);
+    assert.match(code, /uiap_servo_write\(0u,uiap_adc_read\(0u\)\)/);
+    assert.match(code, /while \(!\(/);
 });
 
 test('reports missing block input and nested next references with source metadata', () => {

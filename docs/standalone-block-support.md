@@ -1,6 +1,6 @@
 # Standalone compiler block support
 
-Status: Phase 1 through Phase 3 local tests and Wasm builds pass. The user confirmed the three Phase 1 hardware cases listed below. Phase 2 and Phase 3 behavior has not been tested on hardware.
+Status: Phase 1 through Phase 3 software tests and Wasm builds pass. The user confirmed the three Phase 1 hardware cases listed below. A third party reported standalone NeoPixel operation but did not provide the tested MJS commit or Scratch block layout. Phase 3 GPIO, digital input, ADC, PWM, PWM/NeoPixel coexistence, and firmware restore remain hardware-unverified.
 
 ## Scratch standard blocks
 
@@ -80,7 +80,7 @@ The NeoPixel sender keeps its existing 24 MHz clock, 6 MHz SPI, PC6 output, 16-b
 
 ## Phase 3 GPIO, ADC, PWM
 
-The [Phase 3 plan](standalone-compiler-phase3-plan.md) records the board pin registry, source references, conflict policy, register setup and nine Wasm fixture sizes/hashes. The [hardware procedure](standalone-compiler-phase3-hardware-test.md) covers multiple GPIOs, button inputs, ADC/NeoPixel, PWM, coexistence and restoration; every new Phase 3 hardware case is still unverified.
+The [Phase 3 plan](standalone-compiler-phase3-plan.md) records the board pin registry, source references, conflict policy, register setup, third-party report and eleven Wasm fixture sizes/hashes. The [hardware procedure](standalone-compiler-phase3-hardware-test.md) covers multiple GPIOs, button inputs, ADC/NeoPixel, PWM, coexistence and restoration. The report covers only a standalone NeoPixel path; the listed Phase 3-specific cases remain unverified.
 
 Pins D13/D14 are reserved for USB and D14 is also required for the V1.4 recovery route. D15/D16 are conservatively reserved for UIAPSerial and D17 for RESET. NeoPixel reserves D8/PC6 whenever `neoBegin` is present. ADC only accepts A0..A3 and conflicts with GPIO/PWM use of the same physical pad. PWM uses TIM1 default channels D0/D5/D6/D12 and TIM2 default D2; remapped timer routes are unsupported. The registry deliberately rejects pins whose safe use cannot be established.
 

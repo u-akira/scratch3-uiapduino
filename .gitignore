@@ -15,6 +15,7 @@
 /poc/ch32v003-wasm/src/main-neopixel-*.c
 /poc/ch32v003-wasm/src/main-spi-supply-*.c
 /docs/neopixel-investigation-ja.md
+/docs/archive/
 
 # Claude Code の端末ごとの設定（許可したコマンドの一覧）。
 # 絶対パスとセッション ID が入るので、リポジトリには持たせない。

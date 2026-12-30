@@ -1,14 +1,26 @@
 # 単独動作コンパイラ Phase 3 計画・実装記録
 
-対象は UIAPduino Pro Micro CH32V003 V1.4。Phase 1 の IR v2 / Expression IR と Phase 2 の NeoPixel driver を継続利用する。
+対象は UIAPduino Pro Micro CH32V003 V1.4。Phase 1 の IR v2 / Expression IR と Phase 2 の NeoPixel driver を継続利用する。Phase 3は実装・ソフトウェア検証済み。GPIO/入力/ADC/PWMの実機検証は保留で、第三者報告によるNeoPixel単独動作のみ参考記録として追記した。
 
 ## 段階
 
 | 段階 | 対応 | 状態 |
 |---|---|---|
-| 3.1 | registry、GPIO入出力、pinMode 0/1/2、live digitalRead | 実装・ローカル検証済み。実機未確認 |
-| 3.2 | A0〜A3 ADC、10-bit値、式の順序保証、timeout fault | 実装・ローカル検証済み。実機未確認 |
-| 3.3 | 1kHz PWM、TIM1/TIM2、pinMode復帰、統合・resource検証 | 実装・Wasmリンク検証済み。実機未確認 |
+| 3.1 | registry、GPIO入出力、pinMode 0/1/2、live digitalRead | 実装・ソフトウェア検証済み。複数GPIO/入力の実機検証保留 |
+| 3.2 | A0〜A3 ADC、10-bit値、式の順序保証、timeout fault | 実装・ソフトウェア検証済み。ADC実機検証保留 |
+| 3.3 | 1kHz PWM、TIM1/TIM2、pinMode復帰、統合・resource検証 | 実装・Wasmリンク検証済み。PWMとNeoPixel共存の実機検証保留 |
+
+## Third-party hardware report
+
+報告を記録した日: 2026-12-30。報告者から検証日時、使用した拡張MJS/コミット、Scratchプロジェクトのブロック構成は提供されていない。従って、この記録は該当コミットの合格証明ではない。
+
+- UIAPduinoをフラッシュモードでUSB接続し、スケッチ（protocol 8）の書き込みに成功した。
+- XcratchからNeoPixelを操作できた。
+- 「単独動作用に書き込む」操作の初回はデバイスなしと表示された。基板をリセットして再接続した後、書き込み確認ダイアログが表示され、確認後の書き込みに成功した。
+- USB給電のみでNeoPixelの単独動作を確認した。
+- サーボブロックには未対応を示す×印が表示され、サーボを含む単独動作用プログラムはエラーダイアログで拒否された。
+
+この報告は単独動作書き込みとNeoPixelの動作経路が使われたことを示すが、Phase 3で追加した次の個別機能は検証していない。複数GPIO出力、digitalRead、ADC、PWM、PWM+NeoPixel共存、通常ファームウェアへの復元は引き続き実機検証保留とする。
 
 ## 仕様根拠と版
 
@@ -78,6 +90,6 @@ All eleven links completed with both native and browser-Wasm compiler paths. ELF
 ## Remaining gates
 
 - The exact CI Node command (`node --test standalone/test.mjs standalone/*.test.mjs`) ran 84/84 successfully on Windows, including ADC wait boundary/timeout, RCC/EXTSEL/SWSTART register simulation, nested read sequencing/short circuit, GPIO/PWM register simulations, and NeoPixel ADC staging host-C execution. Ubuntu CI reports 77 passed and seven platform-specific host-compiler skips. The earlier PR body count of 87 came from a broader `*.mjs` glob that also treated non-test source modules as test files; the workflow explicitly includes `*.test.mjs` only. The original PR CI count was 76 before the review regressions were added.
-- Xcratch `npm run build:module` / `npm run verify:module` passed locally and on Ubuntu CI. Windows and Ubuntu CI both passed the exact 83-test command. All eleven ELF headers were RISC-V, entry `0x00000000`, flags `0x9` (RVC/RVE); successful links have no unresolved symbols. Local WSL returned access denied, so Ubuntu coverage came from GitHub Actions.
+- Xcratch `npm run build:module` / `npm run verify:module` passed locally and on Ubuntu CI. Windows and Ubuntu CI used the same 84-test command. All eleven ELF headers were RISC-V, entry `0x00000000`, flags `0x9` (RVC/RVE); successful links have no unresolved symbols. Local WSL returned access denied, so Ubuntu coverage came from GitHub Actions.
 - Confirm the exact UIAP `1.2.12` package variant source and PWMmin implementation/revision from an installed package archive; neither is vendored here.
 - Physical checks for GPIO, input, ADC, PWM, combined NeoPixel behavior, reset/recovery, and restore procedure remain unperformed for this candidate.

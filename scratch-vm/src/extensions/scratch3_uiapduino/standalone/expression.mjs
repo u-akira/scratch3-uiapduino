@@ -49,6 +49,8 @@ export function distanceReadExpression(sourceBlockId) {
 export function servoPulseTimerCounts(frequencyHz, pulseUs) {
     if (!Number.isInteger(frequencyHz) || frequencyHz < 1 || frequencyHz > 500 ||
         !Number.isInteger(pulseUs) || pulseUs < 1 || pulseUs > 0xFFFFFFFF) return undefined;
+    const pulseLimit = Math.floor(1000000 / frequencyHz);
+    if (pulseUs >= pulseLimit) return undefined;
     const divisor = Math.ceil(24000000 / (frequencyHz * 65536));
     const periodCounts = Math.floor(24000000 / (frequencyHz * divisor));
     const autoReload = periodCounts - 1;

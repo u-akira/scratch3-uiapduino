@@ -4,7 +4,7 @@ import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import test from 'node:test';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {checkedArithmeticC} from './expression.mjs';
+import {checkedArithmeticC, servoPulseTimerCounts} from './expression.mjs';
 import {generateServoDriverC} from './servo-driver.mjs';
 
 function hostCompiler() {
@@ -20,6 +20,20 @@ test('servo timer driver executes output compare and configuration behavior on a
     if (!compiler) return t.skip('Host C compiler is unavailable.');
     const directory = mkdtempSync(path.join(tmpdir(), 'uiap-servo-'));
     try {
+        const compareCases = [];
+        for (let frequency = 1; frequency <= 500; frequency++) {
+            const divisor = Math.ceil(24000000 / (frequency * 65536));
+            const period = Math.floor(24000000 / (frequency * divisor));
+            const pulseLimit = Math.floor(1000000 / frequency);
+            const minPulse = Math.ceil(divisor / 24);
+            const maxComparePulse = Math.floor(((period - 1) * divisor) / 24);
+            for (const pulse of new Set([1, minPulse - 1, minPulse, minPulse + 1, maxComparePulse - 1, maxComparePulse, maxComparePulse + 1, pulseLimit - 1, pulseLimit, pulseLimit + 1])) {
+                if (pulse < 1) continue;
+                compareCases.push([frequency, pulse, servoPulseTimerCounts(frequency, pulse) ? 1 : 0]);
+            }
+        }
+        compareCases.push([50, 500, 1], [50, 2270, 1], [441, 2266, 1], [441, 2267, 0]);
+        const compareTable = compareCases.map(([frequency, pulse, valid]) => `{${frequency}u,${pulse}u,${valid}u}`).join(',');
         const sourcePath = path.join(directory, 'servo.c');
         const executablePath = path.join(directory, process.platform === 'win32' ? 'servo.exe' : 'servo');
         const source = [
@@ -34,7 +48,8 @@ test('servo timer driver executes output compare and configuration behavior on a
             '#define RCC_APB2PCEN REG32(0x40021018u)', '#define GPIOA_CFGLR REG32(0x40010800u)', '#define GPIOC_CFGLR REG32(0x40011000u)', '#define GPIOD_CFGLR REG32(0x40011400u)',
             checkedArithmeticC().replace('static void uiap_runtime_fault(void) { for (;;) { } }', 'static void uiap_runtime_fault(void) { exit(86); }'),
             generateServoDriverC(),
-            'int main(int argc,char **argv){ if(argc>1){ if(argv[1][0]==\'z\')uiap_servo_config(0u,500u,2270u);else if(argv[1][0]==\'l\')uiap_servo_config(1u,1u,500000u);else if(argv[1][0]==\'r\'){uiap_servo_config(50u,500u,2270u);uiap_servo_write(5u,180);uiap_servo_config(500u,500u,1000u);uiap_servo_write(6u,90);}else uiap_servo_config(1u,999999u,999999u);return 1; }',
+            `static const u32 compare_cases[][3]={${compareTable}};`,
+            `int main(int argc,char **argv){ if(argc>1){ if(argv[1][0]=='z')uiap_servo_config(0u,500u,2270u);else if(argv[1][0]=='l')uiap_servo_config(1u,1u,500000u);else if(argv[1][0]=='r'){uiap_servo_config(50u,500u,2270u);uiap_servo_write(5u,180);uiap_servo_config(500u,500u,1000u);uiap_servo_write(6u,90);}else uiap_servo_config(1u,999999u,999999u);return 1; } for(u32 i=0u;i<sizeof(compare_cases)/sizeof(compare_cases[0]);i++){u32 d,p,c;u32 valid=uiap_servo_compare(compare_cases[i][0],compare_cases[i][1],&d,&p,&c);if(valid!=compare_cases[i][2])return 30;}`,
             'for(u32 f=1u;f<=500u;f++){u32 d,p,c,lo,hi; if(!uiap_servo_period(f,&d,&p)||p<2u||p>65536u)return 20; lo=(d+23u)/24u; if(!uiap_servo_compare(f,lo,&d,&p,&c)||c<1u||c>p-1u)return 21; if(uiap_servo_compare(f,lo-1u,&d,&p,&c))return 22; hi=((p*d+23u)/24u)-1u; if(hi>=1000000u/f)hi=1000000u/f-1u; if(!uiap_servo_compare(f,hi,&d,&p,&c)||c<1u||c>p-1u)return 23; if(uiap_servo_compare(f,hi+1u,&d,&p,&c))return 24;}',
             'uiap_servo_config(50u,500u,2270u); uiap_servo_write(5u,0); if(TIM1_PSC!=7u||TIM1_ARR!=59999u||TIM1_CH3CVR!=1500u)return 1;',
             'uiap_servo_write(6u,90); if(TIM1_CH4CVR!=4155u)return 2;',

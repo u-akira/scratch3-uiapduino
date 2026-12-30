@@ -217,8 +217,8 @@ test('servo frontend diagnostics preserve source block metadata for unsupported 
     assert.match(reporterResult.errors[0].reason, /unsupported nested reporter operator_random/);
 });
 
-test('servo frontend rejects settings whose timer compare quantizes outside CCR 1..ARR', () => {
-    for (const [freq, min, max] of [[1, 1, 500000], [1, 500000, 999999], [500, 1, 2000]]) {
+test('servo frontend rejects settings whose timer compare quantizes outside C-compatible bounds', () => {
+    for (const [freq, min, max] of [[1, 1, 500000], [1, 500000, 999999], [500, 1, 2000], [441, 500, 2267]]) {
         const target = {name: 'Stage', blocks: {
             flag: block('flag', 'event_whenflagclicked', 'config', {}, {}, true),
             config: block('config', 'uiapduino_servoConfig', null, {FREQ: [4, String(freq)], MIN: [4, String(min)], MAX: [4, String(max)]})
@@ -228,6 +228,11 @@ test('servo frontend rejects settings whose timer compare quantizes outside CCR 
         assert.equal(errors[0].blockId, 'config');
         assert.match(errors[0].reason, /CCR/);
     }
+    const accepted = {name: 'Stage', blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'config', {}, {}, true),
+        config: block('config', 'uiapduino_servoConfig', null, {FREQ: [4, '441'], MIN: [4, '500'], MAX: [4, '2266']})
+    }};
+    assert.deepEqual(scratchToIR([accepted]).errors, []);
 });
 
 test('reports missing block input and nested next references with source metadata', () => {

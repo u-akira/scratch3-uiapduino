@@ -13,6 +13,7 @@ import {
     digitalReadExpression,
     expressionTempCount,
     numberExpression,
+    servoPulseTimerCounts,
     unaryExpression,
     validateExpression,
     variableExpression,
@@ -54,6 +55,33 @@ test('invalid IR is rejected for missing provenance, types, and operators', () =
     assert.match(validateExpression(bad).message, /valueType mismatch/);
     const unknown = {...numberExpression(1, 'n'), type: 'rawC'};
     assert.match(validateExpression(unknown).message, /unsupported expression node type/);
+});
+
+test('servo timer compare conversion keeps a nonzero high and low phase over the full frequency range', () => {
+    assert.equal(servoPulseTimerCounts(1, 1), undefined);
+    assert.equal(servoPulseTimerCounts(1, 999999), undefined);
+    const defaults = servoPulseTimerCounts(50, 500);
+    assert.equal(defaults?.compare, 1500);
+    assert.equal(defaults?.autoReload, 59999);
+    assert.equal(servoPulseTimerCounts(50, 2270)?.compare, 6810);
+    for (let frequency = 1; frequency <= 500; frequency++) {
+        const divisor = Math.ceil(24000000 / (frequency * 65536));
+        const period = Math.floor(24000000 / (frequency * divisor));
+        const pulseLimit = Math.floor(1000000 / frequency);
+        const minComparePulse = Math.ceil(divisor / 24);
+        const maxComparePulse = Math.floor(((period - 1) * divisor) / 24);
+        const candidates = new Set([1, minComparePulse - 1, minComparePulse, minComparePulse + 1, maxComparePulse - 1, maxComparePulse, maxComparePulse + 1, pulseLimit - 1, pulseLimit, pulseLimit + 1]);
+        for (const pulse of candidates) {
+            if (pulse < 1) continue;
+            const expectedCompare = Math.floor((pulse * 24) / divisor);
+            const shouldFit = pulse < pulseLimit && expectedCompare >= 1 && expectedCompare <= period - 1;
+            assert.equal(servoPulseTimerCounts(frequency, pulse) !== undefined, shouldFit, `${frequency} Hz / ${pulse} us`);
+        }
+    }
+    assert.equal(servoPulseTimerCounts(441, 2266) !== undefined, true);
+    assert.equal(servoPulseTimerCounts(441, 2267), undefined, 'C rejects pulse >= floor(1,000,000 / frequency)');
+    assert.equal(servoPulseTimerCounts(50, 500)?.compare, 1500);
+    assert.equal(servoPulseTimerCounts(50, 2270)?.compare, 6810);
 });
 
 test('C lowering routes checked integer operations through fault-aware helpers', () => {

@@ -1,9 +1,9 @@
 const extensionPrefix = 'uiapduino_';
 const MAX_REPEAT_COUNT = 1000000;
 const MAX_WAIT_MILLISECONDS = 0xFFFFFFFF;
-import {analogReadExpression, binaryExpression, booleanExpression, colorExpression, digitalReadExpression, numberExpression, unaryExpression, validateExpression, variableExpression, visitIrTree} from './expression.mjs';
+import {analogReadExpression, binaryExpression, booleanExpression, colorExpression, digitalReadExpression, distanceReadExpression, numberExpression, servoPulseTimerCounts, unaryExpression, validateExpression, validateProgramIR, variableExpression, visitIrTree} from './expression.mjs';
 import {standaloneExtensionOpcodes} from './block-support.mjs';
-import {getDigitalPin, getPwmPin, getAnalogChannel} from './board-pins.mjs';
+import {getDigitalPin, getPwmPin, getAnalogChannel, getServoPin} from './board-pins.mjs';
 
 function readInput(blocks, inputName, input) {
     if (!input) return undefined;
@@ -105,6 +105,7 @@ function expression(blocks, block, variables = new Map(), depth = 0) {
         return Number.isInteger(channel) && channel >= 0 && channel <= 3 ? analogReadExpression(channel, block.id) : undefined;
     }
     if (/^uiapduino_analogA[0-3]$/.test(opcode)) return analogReadExpression(Number(opcode.slice(-1)), block.id);
+    if (opcode === 'uiapduino_distance') return distanceReadExpression(block.id);
     if (opcode === 'data_variable') {
         const id = variableFieldId(block);
         const variable = variables.get(id);
@@ -168,7 +169,7 @@ const blockLabels = {
     control_if_else: 'if / else',
     uiapduino_pinMode: 'set pin [PIN] to [MODE]',
     uiapduino_digitalWrite: 'set digital pin [PIN] to [VALUE]',
-    uiapduino_digitalRead: 'digital pin [PIN] is on',
+    uiapduino_digitalRead: 'digital pin [PIN] is on', uiapduino_distance: 'HC-SR04 distance in cm',
     uiapduino_analogRead: 'analog channel [PIN]',
     uiapduino_analogA0: 'analog A0', uiapduino_analogA1: 'analog A1', uiapduino_analogA2: 'analog A2', uiapduino_analogA3: 'analog A3',
     uiapduino_analogWrite: 'set PWM pin [PIN] to [VALUE]',
@@ -291,7 +292,15 @@ export function scratchToIR(targets) {
     }
     if (scripts.length === 0 && errors.length === 0) errors.push({blockId: '(project)', opcode: '(none)', target: '(project)', reason: '緑の旗スクリプトがありません。'});
     if (scripts.length > 1) errors.push({blockId: '(project)', opcode: '(multiple-scripts)', target: '(project)', reason: '初期版は緑の旗スクリプト1本に対応します。'});
-    return {ir: {version: 2, variables: [...variableMap.values()], scripts}, errors};
+    const ir = {version: 2, variables: [...variableMap.values()], scripts};
+    const hasP4Node = ir.scripts.some(script => { let found = false; visitIrTree(script.body, node => { if (['servo', 'servoConfig', 'distanceConfig', 'distanceRead'].includes(node.type)) found = true; }); return found; });
+    const validation = hasP4Node ? validateProgramIR(ir) : {valid: true};
+    if (!validation.valid && errors.length === 0) {
+        const target = (targets || []).find(candidate => candidate.name === scripts[0]?.target) || {name: scripts[0]?.target || 'Stage', blocks: {}};
+        const source = Object.values(target.blocks || {}).find(candidate => candidate.id === validation.sourceBlockId) || {id: validation.sourceBlockId || '(ir)', opcode: '(resource-validation)'};
+        errors.push(issue(source, target, `${validation.path}: ${validation.message}`));
+    }
+    return {ir, errors};
 }
 
 function isEventHat(opcode) {
@@ -362,7 +371,7 @@ function parseExecutableBlock(block, blocks, target, errors, variableMap) {
 function firstUnsupportedReporter(blocks, block, visited = new Set()) {
     if (!block || typeof block !== 'object' || Array.isArray(block) || visited.has(block.id)) return undefined;
     visited.add(block.id);
-    const supported = new Set(['math_number', 'math_positive_number', 'math_whole_number', 'data_variable', 'operator_add', 'operator_subtract', 'operator_multiply', 'operator_divide', 'operator_mod', 'operator_equals', 'operator_lt', 'operator_gt', 'operator_and', 'operator_or', 'operator_not', 'uiapduino_neoGetColor', 'uiapduino_digitalRead', 'uiapduino_analogRead', 'uiapduino_analogA0', 'uiapduino_analogA1', 'uiapduino_analogA2', 'uiapduino_analogA3']);
+    const supported = new Set(['math_number', 'math_positive_number', 'math_whole_number', 'data_variable', 'operator_add', 'operator_subtract', 'operator_multiply', 'operator_divide', 'operator_mod', 'operator_equals', 'operator_lt', 'operator_gt', 'operator_and', 'operator_or', 'operator_not', 'uiapduino_neoGetColor', 'uiapduino_digitalRead', 'uiapduino_analogRead', 'uiapduino_analogA0', 'uiapduino_analogA1', 'uiapduino_analogA2', 'uiapduino_analogA3', 'uiapduino_distance']);
     if (!supported.has(block.opcode) && !block.opcode?.startsWith(`${extensionPrefix}menu_`)) return block;
     for (const input of Object.values(block.inputs || {})) {
         const child = readInput(blocks, '', input);
@@ -397,7 +406,7 @@ function parseStatement(block, input, target, errors, variableMap = new Map(), b
         if (typeof parsed === 'number') return parsed;
         return expression(blocks, raw, variableMap);
     };
-    if (standaloneExtensionOpcodes.has(opcode) && !['pinMode', 'digitalWrite', 'analogWrite'].includes(opcode)) {
+    if (standaloneExtensionOpcodes.has(opcode) && !['pinMode', 'digitalWrite', 'analogWrite', 'servo'].includes(opcode)) {
         const fail = reason => { errors.push(issue(block, target, reason)); return null; };
         if (opcode === 'neoBegin') {
             const count = numeric('COUNT');
@@ -405,6 +414,17 @@ function parseStatement(block, input, target, errors, variableMap = new Map(), b
             if (!Number.isInteger(count) || count < 1 || count > 64) return fail('NeoPixel数は1〜64の整数リテラルにしてください。');
             if (!Number.isInteger(brightness) || brightness < 0 || brightness > 100) return fail('NeoPixel明るさは0〜100の整数リテラルにしてください。');
             return {type: 'neoBegin', count, brightness, sourceBlockId: block.id};
+        }
+        if (opcode === 'servoConfig') {
+            const freqHz = literal(input('FREQ')); const minUs = literal(input('MIN')); const maxUs = literal(input('MAX'));
+            if (![freqHz, minUs, maxUs].every(Number.isInteger) || !servoPulseTimerCounts(freqHz, minUs) || !servoPulseTimerCounts(freqHz, maxUs)) return fail('Servo settings must convert to timer compare values 1 <= CCR <= ARR at the selected frequency.');
+            return {type: 'servoConfig', freqHz, minUs, maxUs, sourceBlockId: block.id};
+        }
+        if (opcode === 'distanceConfig') {
+            const echo = literal(input('ECHO')); const trig = literal(input('TRIG'));
+            if (!Number.isInteger(echo) || !Number.isInteger(trig)) return fail('HC-SR04 Echo and Trig must be fixed integer D pin numbers.');
+            if (!getDigitalPin(echo) || !getDigitalPin(trig) || echo === trig || echo === 8 || trig === 8) return fail(`Invalid HC-SR04 pin selection Echo D${String(echo)} / Trig D${String(trig)}; pins must be distinct, available D0..D12 and not D8.`);
+            return {type: 'distanceConfig', echo, trig, sourceBlockId: block.id};
         }
         if (opcode === 'neoBrightness') {
             const brightness = numeric('BRIGHTNESS');
@@ -481,11 +501,24 @@ function parseStatement(block, input, target, errors, variableMap = new Map(), b
         const normalized = opcode === 'neoRainbow' && typeof value === 'number' ? ((Math.round(value * 1536 / 100) % 1536) + 1536) % 1536 : (opcode === 'neoShift' && typeof value === 'number' ? Math.round(value) : value);
         return {type: opcode, [opcode === 'neoRainbow' ? 'offset' : 'step']: normalized, sourceBlockId: block.id};
     }
-    if (opcode === 'pinMode' || opcode === 'digitalWrite' || opcode === 'analogWrite') {
+    if (opcode === 'pinMode' || opcode === 'digitalWrite' || opcode === 'analogWrite' || opcode === 'servo') {
         const pin = literal(input('PIN')) ?? Number(fieldValue(block, 'PIN'));
         if (!Number.isInteger(pin) || !getDigitalPin(pin)) {
             errors.push(issue(block, target, `PIN must be a supported fixed GPIO number D0..D12; got D${String(pin)}. Reserved or dynamic pins are rejected.`));
             return null;
+        }
+        if (opcode === 'servo') {
+            if (!getServoPin(pin)) {
+                errors.push(issue(block, target, `Servo is available on D2, D5, A1/D0, A2/D6, and A3/D12 only; got D${pin}.`));
+                return null;
+            }
+            const angle = expression(blocks, input('ANGLE'), variableMap);
+            if (!angle || angle.valueType !== 'number') {
+                const reporter = firstUnsupportedReporter(blocks, input('ANGLE'));
+                errors.push(issue(reporter || block, target, reporter ? `Servo ANGLE has unsupported nested reporter ${reporter.opcode}.` : 'Servo ANGLE requires a supported numeric expression.'));
+                return null;
+            }
+            return {type: 'servo', pin, angle, sourceBlockId: block.id};
         }
         if (opcode === 'pinMode') {
             const mode = literal(input('MODE')) ?? Number(fieldValue(block, 'MODE'));

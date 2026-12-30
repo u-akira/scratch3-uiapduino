@@ -18,6 +18,15 @@ export const boardPins = Object.freeze(digitalPins.map(([port, bit], pin) => Obj
     neopixel: pin === 8
 })));
 
+// The servo menu labels A1/A2/A3 are the board silkscreen names for D0/D6/D12.
+const servoChannels = Object.freeze({
+    0: Object.freeze({timer: 'TIM1', channel: 2}),
+    2: Object.freeze({timer: 'TIM2', channel: 3}),
+    5: Object.freeze({timer: 'TIM1', channel: 3}),
+    6: Object.freeze({timer: 'TIM1', channel: 4}),
+    12: Object.freeze({timer: 'TIM1', channel: 1})
+});
+
 export function getDigitalPin(pin, {neoPixel = false} = {}) {
     if (!Number.isInteger(pin) || pin < 0 || pin >= boardPins.length) return undefined;
     const info = boardPins[pin];
@@ -33,4 +42,10 @@ export function getAnalogChannel(channel) {
 export function getPwmPin(pin) {
     const info = getDigitalPin(pin);
     return info?.pwm ? info : undefined;
+}
+
+export function getServoPin(pin) {
+    const info = getDigitalPin(pin);
+    const output = servoChannels[pin];
+    return info && output ? Object.freeze({...info, ...output}) : undefined;
 }

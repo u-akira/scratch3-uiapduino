@@ -157,8 +157,82 @@ test('rejects executable event hats other than the green flag', () => {
 
 test('shared support registry contains exactly the standalone extension statement opcodes', () => {
     assert.deepEqual([...standaloneExtensionOpcodes].sort(), [
-        'analogA0', 'analogA1', 'analogA2', 'analogA3', 'analogRead', 'analogWrite', 'digitalRead', 'digitalWrite', 'neoBatch', 'neoBegin', 'neoBrightness', 'neoClear', 'neoDim', 'neoFill', 'neoGetColor', 'neoRainbow', 'neoSeen', 'neoSetColor', 'neoSetHsv', 'neoSetRange', 'neoSetRgb', 'neoShift', 'neoShow', 'pinMode'
+        'analogA0', 'analogA1', 'analogA2', 'analogA3', 'analogRead', 'analogWrite', 'digitalRead', 'digitalWrite', 'distance', 'distanceConfig', 'neoBatch', 'neoBegin', 'neoBrightness', 'neoClear', 'neoDim', 'neoFill', 'neoGetColor', 'neoRainbow', 'neoSeen', 'neoSetColor', 'neoSetHsv', 'neoSetRange', 'neoSetRgb', 'neoShift', 'neoShow', 'pinMode', 'servo', 'servoConfig'
     ]);
+});
+
+test('frontend lowers servo settings, silkscreen pin menu, ADC angle expression, and nested distance reporter', () => {
+    const target = {name: 'Stage', blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'servo-config', {}, {}, true),
+        'servo-config': block('servo-config', 'uiapduino_servoConfig', 'distance-config', {FREQ: [4, '50'], MIN: [4, '500'], MAX: [4, '2270']}),
+        'distance-config': block('distance-config', 'uiapduino_distanceConfig', 'servo', {ECHO: [4, '3'], TRIG: [4, '4']}),
+        servo: block('servo', 'uiapduino_servo', 'wait-until', {PIN: [1, 'servo-pin'], ANGLE: [2, 'adc-angle']}),
+        'servo-pin': block('servo-pin', 'uiapduino_menu_SERVO_PIN', null, {}, {PIN: ['0', null]}),
+        'adc-angle': block('adc-angle', 'uiapduino_analogA0'),
+        'wait-until': block('wait-until', 'control_wait_until', null, {CONDITION: [2, 'condition']}),
+        condition: block('condition', 'operator_gt', null, {OPERAND1: [2, 'distance'], OPERAND2: [4, '10']}),
+        distance: block('distance', 'uiapduino_distance')
+    }};
+    const {ir, errors} = scratchToIR([target]);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(ir.scripts[0].body.map(node => node.type), ['servoConfig', 'distanceConfig', 'servo', 'waitUntil']);
+    assert.equal(ir.scripts[0].body[2].pin, 0);
+    assert.equal(ir.scripts[0].body[2].angle.type, 'analogRead');
+    assert.equal(ir.scripts[0].body[3].condition.left.type, 'distanceRead');
+    const code = generateC(ir);
+    assert.match(code, /uiap_servo_config\(50u,500u,2270u\)/);
+    assert.match(code, /uiap_distance_config\(3u,4u\)/);
+    assert.match(code, /uiap_servo_write\(0u,uiap_adc_read\(0u\)\)/);
+    assert.match(code, /while \(!\(/);
+});
+
+test('servo frontend diagnostics preserve source block metadata for unsupported pins and nested reporters', () => {
+    const unsupportedPin = {name: 'Stage', blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'servo', {}, {}, true),
+        servo: {...block('servo', 'uiapduino_servo', null, {ANGLE: [1, 'angle']}, {PIN: ['3', null]}), name: 'set servo pin'},
+        angle: block('angle', 'math_number', null, {}, {NUM: ['90', null]})
+    }};
+    const pinResult = scratchToIR([unsupportedPin]);
+    assert.equal(pinResult.errors.length, 1);
+    assert.deepEqual(Object.keys(pinResult.errors[0]).sort(), ['blockId', 'blockName', 'opcode', 'reason', 'target']);
+    assert.equal(pinResult.errors[0].blockId, 'servo');
+    assert.equal(pinResult.errors[0].blockName, 'set servo pin');
+    assert.equal(pinResult.errors[0].opcode, 'uiapduino_servo');
+    assert.equal(pinResult.errors[0].target, 'Stage');
+    assert.match(pinResult.errors[0].reason, /available on D2/);
+
+    const nestedReporter = {name: 'Sprite1', blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'servo', {}, {}, true),
+        servo: block('servo', 'uiapduino_servo', null, {ANGLE: [1, 'random']}, {PIN: ['5', null]}),
+        random: {...block('random', 'operator_random', null, {FROM: [1, 'from'], TO: [1, 'to']}), name: 'random number'},
+        from: block('from', 'math_number', null, {}, {NUM: ['1', null]}),
+        to: block('to', 'math_number', null, {}, {NUM: ['10', null]})
+    }};
+    const reporterResult = scratchToIR([nestedReporter]);
+    assert.equal(reporterResult.errors.length, 1);
+    assert.equal(reporterResult.errors[0].blockId, 'random');
+    assert.equal(reporterResult.errors[0].blockName, 'random number');
+    assert.equal(reporterResult.errors[0].opcode, 'operator_random');
+    assert.equal(reporterResult.errors[0].target, 'Sprite1');
+    assert.match(reporterResult.errors[0].reason, /unsupported nested reporter operator_random/);
+});
+
+test('servo frontend rejects settings whose timer compare quantizes outside C-compatible bounds', () => {
+    for (const [freq, min, max] of [[1, 1, 500000], [1, 500000, 999999], [500, 1, 2000], [441, 500, 2267]]) {
+        const target = {name: 'Stage', blocks: {
+            flag: block('flag', 'event_whenflagclicked', 'config', {}, {}, true),
+            config: block('config', 'uiapduino_servoConfig', null, {FREQ: [4, String(freq)], MIN: [4, String(min)], MAX: [4, String(max)]})
+        }};
+        const {errors} = scratchToIR([target]);
+        assert.equal(errors.length, 1, `${freq} Hz ${min}..${max} us should be rejected`);
+        assert.equal(errors[0].blockId, 'config');
+        assert.match(errors[0].reason, /CCR/);
+    }
+    const accepted = {name: 'Stage', blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'config', {}, {}, true),
+        config: block('config', 'uiapduino_servoConfig', null, {FREQ: [4, '441'], MIN: [4, '500'], MAX: [4, '2266']})
+    }};
+    assert.deepEqual(scratchToIR([accepted]).errors, []);
 });
 
 test('reports missing block input and nested next references with source metadata', () => {

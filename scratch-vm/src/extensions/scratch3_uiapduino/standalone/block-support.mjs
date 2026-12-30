@@ -3,6 +3,7 @@
 // extension-specific checkmark here.
 export const standaloneExtensionOpcodes = Object.freeze(new Set([
     'pinMode', 'digitalWrite', 'digitalRead', 'analogRead', 'analogA0', 'analogA1', 'analogA2', 'analogA3', 'analogWrite',
+    'servo', 'servoConfig', 'distance', 'distanceConfig',
     'neoBegin', 'neoBrightness', 'neoSetColor', 'neoSetRgb', 'neoSetRange', 'neoDim', 'neoSetHsv', 'neoSeen', 'neoBatch', 'neoGetColor', 'neoFill',
     'neoShow', 'neoClear', 'neoRainbow', 'neoShift'
 ]));
@@ -12,6 +13,10 @@ export const standaloneExtensionConstraints = Object.freeze({
     digitalWrite: 'fixed D0..D12; numeric VALUE, zero is LOW and nonzero is HIGH; D8 is reserved by NeoPixel use',
     digitalRead: 'boolean expression reading the current digital input on a fixed D0..D12 pin',
     analogRead: 'numeric expression reading fixed ADC channel A0..A3 (10-bit 0..1023)',
+    servo: 'hardware timer pulse output on D2, D5, A1/D0, A2/D6, or A3/D12; numeric angle clamped to 0..180',
+    servoConfig: 'integer literal frequency 1..500 Hz and pulse endpoints shorter than the period; reversed endpoints reverse direction',
+    distance: 'HC-SR04 numeric distance in integer cm; nearest cm with half-up rounding; timeout returns 0',
+    distanceConfig: 'fixed distinct D0..D12 Echo/Trig pins; default Echo D3, Trig D4; D8 is reserved for NeoPixel',
     analogA0: 'numeric expression reading ADC channel A0 (10-bit 0..1023)',
     analogA1: 'numeric expression reading ADC channel A1 (10-bit 0..1023)',
     analogA2: 'numeric expression reading ADC channel A2 (10-bit 0..1023)',

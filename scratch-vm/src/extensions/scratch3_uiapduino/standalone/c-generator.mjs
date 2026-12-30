@@ -2,6 +2,8 @@ import {generateNeoPixelDriverC} from './neopixel-driver.mjs';
 import {checkedArithmeticC, expressionHasRead, expressionIrVersion, expressionTempCount, lowerExpressionToC, validateProgramIR, visitIrTree} from './expression.mjs';
 import {generateAdcDriverC} from './adc-driver.mjs';
 import {generatePwmDriverC} from './pwm-driver.mjs';
+import {generateServoDriverC} from './servo-driver.mjs';
+import {generateDistanceDriverC} from './distance-driver.mjs';
 import {getDigitalPin} from './board-pins.mjs';
 
 const indent = level => '    '.repeat(level);
@@ -35,6 +37,7 @@ export function generateC(ir) {
             if (node.type === 'digitalWrite' && node.pin !== 2) throw new Error(`Invalid legacy digitalWrite pin D${String(node.pin)} at ${node.sourceBlockId || '(unknown block)'}.`);
             if (node.type === 'analogWrite' || node.type === 'digitalRead') throw new Error(`IR v1 does not support ${node.type}.`);
             if (node.type === 'analogRead') throw new Error('IR v1 does not support analogRead.');
+            if (['servo', 'servoConfig', 'distanceConfig', 'distanceRead'].includes(node.type)) throw new Error(`IR v1 does not support ${node.type}.`);
             if (node.type === 'pinMode' && !getDigitalPin(node.pin)) throw new Error(`Reserved legacy GPIO pin D${String(node.pin)}.`);
         }
         if (nodes.some(node => node.type === 'neoBegin') && nodes.some(node => ['pinMode', 'digitalWrite'].includes(node.type) && node.pin === 8)) {
@@ -48,7 +51,12 @@ export function generateC(ir) {
     visitIrTree(script.body, value => {
         if (typeof value.type !== 'string') return;
         allNodes.push(value);
-        if (['number', 'boolean', 'variable', 'binary', 'unary', 'digitalRead', 'analogRead', 'neoGetColor'].includes(value.type)) expressionRoots.push(value);
+        if (['number', 'boolean', 'variable', 'binary', 'unary', 'digitalRead', 'analogRead', 'distanceRead', 'neoGetColor'].includes(value.type)) expressionRoots.push(value);
+    });
+    const hasReadExpression = expressionRoots.some(value => {
+        let found = false;
+        visitIrTree(value, node => { if (['analogRead', 'digitalRead', 'distanceRead'].includes(node.type)) found = true; });
+        return found;
     });
     const needsAdc = expressionRoots.some(value => {
         let found = false;
@@ -56,6 +64,8 @@ export function generateC(ir) {
         return found;
     });
     const needsPwm = allNodes.some(node => node.type === 'analogWrite');
+    const needsServo = allNodes.some(node => node.type === 'servo' || node.type === 'servoConfig');
+    const needsDistance = allNodes.some(node => node.type === 'distanceRead' || node.type === 'distanceConfig');
     const callArgumentGroups = node => {
         if (node.type === 'neoSetColor') return [node.index, node.color];
         if (node.type === 'neoSetRgb') return [node.index, ...(node.rgb || [])];
@@ -76,7 +86,7 @@ export function generateC(ir) {
         'typedef unsigned int u32;',
         'typedef unsigned char u8;',
         'typedef unsigned short u16;',
-        ...(needsAdc ? [`static int uiap_expr_tmp[${tempSlots}];`] : []),
+        ...(hasReadExpression ? [`static int uiap_expr_tmp[${tempSlots}];`] : []),
         ...(ir.version === expressionIrVersion ? checkedArithmeticC().split('\n') : []),
         ...[...(ir.variables || [])].map(variable => {
             if (!Number.isInteger(variable.value) || variable.value < -2147483648 || variable.value > 2147483647 || !/^v_[A-Za-z0-9_]+$/.test(variable.cName || '')) throw new Error(`Invalid variable declaration ${variable.id}.`);
@@ -111,8 +121,11 @@ export function generateC(ir) {
         '#define PFIC_CFGR REG32(0xE000E048u)',
         '#define GPIOD_CFGLR REG32(0x40011400u)',
         '#define GPIOD_BCR REG32(0x40011414u)',
+        ...(needsDistance ? ['static void uiap_gpio_mode(u32 pin,u32 mode);', 'static void uiap_gpio_write(u32 pin,u32 value);', 'static u32 uiap_gpio_read(u32 pin);'] : []),
         ...(needsAdc ? generateAdcDriverC().split('\n') : []),
         ...(needsPwm ? generatePwmDriverC().split('\n') : []),
+        ...(needsServo ? generateServoDriverC().split('\n') : []),
+        ...(needsDistance ? generateDistanceDriverC().split('\n') : []),
         '',
         'static void uiap_wait_milliseconds(u32 milliseconds);',
         ...generateNeoPixelDriverC().split('\n'),
@@ -228,6 +241,16 @@ export function generateC(ir) {
             } else if (node.type === 'pinMode') {
                 if (needsPwm && [0, 2, 5, 6, 12].includes(node.pin)) lines.push(`${indent(level)}uiap_pwm_stop(${node.pin}u);`);
                 lines.push(`${indent(level)}uiap_gpio_mode(${node.pin}u, ${node.mode}u);`);
+                continue;
+            } else if (node.type === 'servoConfig') {
+                lines.push(`${indent(level)}uiap_servo_config(${node.freqHz}u,${node.minUs}u,${node.maxUs}u);`);
+                continue;
+            } else if (node.type === 'distanceConfig') {
+                lines.push(`${indent(level)}uiap_distance_config(${node.echo}u,${node.trig}u);`);
+                continue;
+            } else if (node.type === 'servo') {
+                const angle = lowerExpressionToC(node.angle, variableInfo);
+                lines.push(`${indent(level)}uiap_servo_write(${node.pin}u,${angle});`);
                 continue;
             }
             if (node.type === 'analogWrite' && ((Number.isInteger(node.value) && node.value >= -2147483648 && node.value <= 2147483647) || node.value?.type)) {

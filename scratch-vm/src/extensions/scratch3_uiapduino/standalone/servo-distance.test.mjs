@@ -66,6 +66,29 @@ test('IR validation rejects timer frequency and physical pin conflicts and inval
     assert.equal(adcConflict.valid, false);
     assert.match(adcConflict.message, /shares D0/);
 
+    const servoGpioConflict = validateProgramIR(script([
+        {type: 'servo', pin: 5, angle: number(90), sourceBlockId: 'servo'},
+        {type: 'pinMode', pin: 5, mode: 1, sourceBlockId: 'mode'}
+    ]));
+    assert.equal(servoGpioConflict.valid, false);
+    assert.match(servoGpioConflict.message, /servo D5 conflicts with GPIO/);
+
+    const customDistanceUsesDefaultConflict = validateProgramIR(script([
+        {type: 'distanceConfig', echo: 5, trig: 6, sourceBlockId: 'config'},
+        {type: 'pinMode', pin: 3, mode: 0, sourceBlockId: 'mode'},
+        {type: 'waitUntil', condition: binaryExpression('gt', distanceReadExpression('distance'), number(0), 'boolean', 'condition'), sourceBlockId: 'wait'}
+    ]));
+    assert.equal(customDistanceUsesDefaultConflict.valid, false);
+    assert.match(customDistanceUsesDefaultConflict.message, /distance sensor pin D3 conflicts/);
+
+    const configFrequencyConflict = validateProgramIR(script([
+        {type: 'servoConfig', freqHz: 50, minUs: 500, maxUs: 2270, sourceBlockId: 'config-50'},
+        {type: 'servoConfig', freqHz: 60, minUs: 500, maxUs: 1500, sourceBlockId: 'config-60'},
+        {type: 'servo', pin: 2, angle: number(90), sourceBlockId: 'servo'}
+    ]));
+    assert.equal(configFrequencyConflict.valid, false);
+    assert.match(configFrequencyConflict.message, /conflicting PWM\/servo frequencies/);
+
     for (const body of [
         [{type: 'distanceConfig', echo: 3, trig: 3, sourceBlockId: 'same'}],
         [{type: 'neoBegin', count: 1, brightness: 50, sourceBlockId: 'neo'}, {type: 'distanceConfig', echo: 8, trig: 4, sourceBlockId: 'config'}]

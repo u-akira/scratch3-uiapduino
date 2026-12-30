@@ -34,7 +34,8 @@ test('servo timer driver executes output compare and configuration behavior on a
             '#define RCC_APB2PCEN REG32(0x40021018u)', '#define GPIOA_CFGLR REG32(0x40010800u)', '#define GPIOC_CFGLR REG32(0x40011000u)', '#define GPIOD_CFGLR REG32(0x40011400u)',
             checkedArithmeticC().replace('static void uiap_runtime_fault(void) { for (;;) { } }', 'static void uiap_runtime_fault(void) { exit(86); }'),
             generateServoDriverC(),
-            'int main(int argc,char **argv){ if(argc>1){ uiap_servo_config(500u,1u,2000u); return 1; }',
+            'int main(int argc,char **argv){ if(argc>1){ if(argv[1][0]==\'z\')uiap_servo_config(0u,500u,2270u);else if(argv[1][0]==\'l\')uiap_servo_config(1u,1u,500000u);else if(argv[1][0]==\'r\'){uiap_servo_config(50u,500u,2270u);uiap_servo_write(5u,180);uiap_servo_config(500u,500u,1000u);uiap_servo_write(6u,90);}else uiap_servo_config(1u,999999u,999999u);return 1; }',
+            'for(u32 f=1u;f<=500u;f++){u32 d,p,c,lo,hi; if(!uiap_servo_period(f,&d,&p)||p<2u||p>65536u)return 20; lo=(d+23u)/24u; if(!uiap_servo_compare(f,lo,&d,&p,&c)||c<1u||c>p-1u)return 21; if(uiap_servo_compare(f,lo-1u,&d,&p,&c))return 22; hi=((p*d+23u)/24u)-1u; if(hi>=1000000u/f)hi=1000000u/f-1u; if(!uiap_servo_compare(f,hi,&d,&p,&c)||c<1u||c>p-1u)return 23; if(uiap_servo_compare(f,hi+1u,&d,&p,&c))return 24;}',
             'uiap_servo_config(50u,500u,2270u); uiap_servo_write(5u,0); if(TIM1_PSC!=7u||TIM1_ARR!=59999u||TIM1_CH3CVR!=1500u)return 1;',
             'uiap_servo_write(6u,90); if(TIM1_CH4CVR!=4155u)return 2;',
             'uiap_servo_config(100u,400u,2400u); uiap_servo_write(0u,180); if(TIM1_PSC!=3u||TIM1_ARR!=59999u||TIM1_CH3CVR!=3000u||TIM1_CH4CVR!=8310u||TIM1_CH2CVR!=14400u)return 3;',
@@ -53,9 +54,11 @@ test('servo timer driver executes output compare and configuration behavior on a
         }
         const run = spawnSync(executablePath, [], {encoding: 'utf8', windowsHide: true});
         assert.equal(run.status, 0, `Servo register simulation failed with ${run.status}.`);
-        const invalid = spawnSync(executablePath, ['invalid'], {encoding: 'utf8', windowsHide: true});
-        assert.equal(invalid.status, 86, 'A pulse endpoint outside the period must use runtime fault.');
-        t.diagnostic('TIM1/TIM2 pulse, clamp, reverse range, and reconfiguration checks passed');
+        for (const mode of ['zero', 'low', 'high', 'reconfigure']) {
+            const invalid = spawnSync(executablePath, [mode], {encoding: 'utf8', windowsHide: true});
+            assert.equal(invalid.status, 86, `A ${mode} timer compare boundary must use runtime fault.`);
+        }
+        t.diagnostic('TIM1/TIM2 pulse, clamp, reverse range, reconfiguration, and all 500 frequency boundary checks passed');
     } finally {
         rmSync(directory, {recursive: true, force: true});
     }

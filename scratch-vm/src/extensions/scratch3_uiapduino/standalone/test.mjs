@@ -186,6 +186,50 @@ test('frontend lowers servo settings, silkscreen pin menu, ADC angle expression,
     assert.match(code, /while \(!\(/);
 });
 
+test('servo frontend diagnostics preserve source block metadata for unsupported pins and nested reporters', () => {
+    const unsupportedPin = {name: 'Stage', blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'servo', {}, {}, true),
+        servo: {...block('servo', 'uiapduino_servo', null, {ANGLE: [1, 'angle']}, {PIN: ['3', null]}), name: 'set servo pin'},
+        angle: block('angle', 'math_number', null, {}, {NUM: ['90', null]})
+    }};
+    const pinResult = scratchToIR([unsupportedPin]);
+    assert.equal(pinResult.errors.length, 1);
+    assert.deepEqual(Object.keys(pinResult.errors[0]).sort(), ['blockId', 'blockName', 'opcode', 'reason', 'target']);
+    assert.equal(pinResult.errors[0].blockId, 'servo');
+    assert.equal(pinResult.errors[0].blockName, 'set servo pin');
+    assert.equal(pinResult.errors[0].opcode, 'uiapduino_servo');
+    assert.equal(pinResult.errors[0].target, 'Stage');
+    assert.match(pinResult.errors[0].reason, /available on D2/);
+
+    const nestedReporter = {name: 'Sprite1', blocks: {
+        flag: block('flag', 'event_whenflagclicked', 'servo', {}, {}, true),
+        servo: block('servo', 'uiapduino_servo', null, {ANGLE: [1, 'random']}, {PIN: ['5', null]}),
+        random: {...block('random', 'operator_random', null, {FROM: [1, 'from'], TO: [1, 'to']}), name: 'random number'},
+        from: block('from', 'math_number', null, {}, {NUM: ['1', null]}),
+        to: block('to', 'math_number', null, {}, {NUM: ['10', null]})
+    }};
+    const reporterResult = scratchToIR([nestedReporter]);
+    assert.equal(reporterResult.errors.length, 1);
+    assert.equal(reporterResult.errors[0].blockId, 'random');
+    assert.equal(reporterResult.errors[0].blockName, 'random number');
+    assert.equal(reporterResult.errors[0].opcode, 'operator_random');
+    assert.equal(reporterResult.errors[0].target, 'Sprite1');
+    assert.match(reporterResult.errors[0].reason, /unsupported nested reporter operator_random/);
+});
+
+test('servo frontend rejects settings whose timer compare quantizes outside CCR 1..ARR', () => {
+    for (const [freq, min, max] of [[1, 1, 500000], [1, 500000, 999999], [500, 1, 2000]]) {
+        const target = {name: 'Stage', blocks: {
+            flag: block('flag', 'event_whenflagclicked', 'config', {}, {}, true),
+            config: block('config', 'uiapduino_servoConfig', null, {FREQ: [4, String(freq)], MIN: [4, String(min)], MAX: [4, String(max)]})
+        }};
+        const {errors} = scratchToIR([target]);
+        assert.equal(errors.length, 1, `${freq} Hz ${min}..${max} us should be rejected`);
+        assert.equal(errors[0].blockId, 'config');
+        assert.match(errors[0].reason, /CCR/);
+    }
+});
+
 test('reports missing block input and nested next references with source metadata', () => {
     const target = fixture();
     target.blocks.high.inputs.VALUE = [1, 'missing-reporter'];

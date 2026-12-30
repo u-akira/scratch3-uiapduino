@@ -46,6 +46,17 @@ export function distanceReadExpression(sourceBlockId) {
     return {type: 'distanceRead', valueType: 'number', sourceBlockId};
 }
 
+export function servoPulseTimerCounts(frequencyHz, pulseUs) {
+    if (!Number.isInteger(frequencyHz) || frequencyHz < 1 || frequencyHz > 500 ||
+        !Number.isInteger(pulseUs) || pulseUs < 1 || pulseUs > 0xFFFFFFFF) return undefined;
+    const divisor = Math.ceil(24000000 / (frequencyHz * 65536));
+    const periodCounts = Math.floor(24000000 / (frequencyHz * divisor));
+    const autoReload = periodCounts - 1;
+    const compare = Math.floor((pulseUs * 24) / divisor);
+    if (!Number.isInteger(divisor) || divisor < 1 || divisor > 65536 || periodCounts < 2 || periodCounts > 65536 || compare < 1 || compare > autoReload) return undefined;
+    return {divisor, periodCounts, autoReload, compare};
+}
+
 export function unaryExpression(operator, operand, valueType, sourceBlockId) {
     return {type: 'unary', operator, operand, valueType, sourceBlockId};
 }
@@ -227,8 +238,8 @@ export function validateProgramIR(ir) {
             case 'servoConfig':
                 if (!Number.isInteger(node.freqHz) || node.freqHz < 1 || node.freqHz > 500 ||
                     !Number.isInteger(node.minUs) || !Number.isInteger(node.maxUs) ||
-                    node.minUs < 1 || node.maxUs < 1 || node.minUs >= Math.floor(1000000 / node.freqHz) || node.maxUs >= Math.floor(1000000 / node.freqHz)) {
-                    return fail(nodePath, 'invalid servo frequency or pulse endpoints; both pulse widths must fit within the timer period');
+                    !servoPulseTimerCounts(node.freqHz, node.minUs) || !servoPulseTimerCounts(node.freqHz, node.maxUs)) {
+                    return fail(nodePath, 'invalid servo frequency or pulse endpoints; converted CCR must be at least 1 and no greater than ARR');
                 }
                 break;
             case 'distanceConfig':

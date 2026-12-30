@@ -13,6 +13,7 @@ import {
     digitalReadExpression,
     expressionTempCount,
     numberExpression,
+    servoPulseTimerCounts,
     unaryExpression,
     validateExpression,
     variableExpression,
@@ -54,6 +55,27 @@ test('invalid IR is rejected for missing provenance, types, and operators', () =
     assert.match(validateExpression(bad).message, /valueType mismatch/);
     const unknown = {...numberExpression(1, 'n'), type: 'rawC'};
     assert.match(validateExpression(unknown).message, /unsupported expression node type/);
+});
+
+test('servo timer compare conversion keeps a nonzero high and low phase over the full frequency range', () => {
+    assert.equal(servoPulseTimerCounts(1, 1), undefined);
+    assert.equal(servoPulseTimerCounts(1, 999999), undefined);
+    const defaults = servoPulseTimerCounts(50, 500);
+    assert.equal(defaults?.compare, 1500);
+    assert.equal(defaults?.autoReload, 59999);
+    assert.equal(servoPulseTimerCounts(50, 2270)?.compare, 6810);
+    for (let frequency = 1; frequency <= 500; frequency++) {
+        const divisor = Math.ceil(24000000 / (frequency * 65536));
+        const period = Math.floor(24000000 / (frequency * divisor));
+        const maxPulse = Math.floor(1000000 / frequency) - 1;
+        const candidates = new Set([1, Math.ceil(divisor / 24), Math.ceil(divisor / 24) + 1, Math.floor(((period - 1) * divisor) / 24), Math.floor(((period - 1) * divisor) / 24) + 1, maxPulse]);
+        for (const pulse of candidates) {
+            if (pulse < 1 || pulse > maxPulse) continue;
+            const expectedCompare = Math.floor((pulse * 24) / divisor);
+            const shouldFit = expectedCompare >= 1 && expectedCompare <= period - 1;
+            assert.equal(servoPulseTimerCounts(frequency, pulse) !== undefined, shouldFit, `${frequency} Hz / ${pulse} us`);
+        }
+    }
 });
 
 test('C lowering routes checked integer operations through fault-aware helpers', () => {

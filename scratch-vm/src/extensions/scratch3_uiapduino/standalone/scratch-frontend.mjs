@@ -1,9 +1,9 @@
 const extensionPrefix = 'uiapduino_';
 const MAX_REPEAT_COUNT = 1000000;
 const MAX_WAIT_MILLISECONDS = 0xFFFFFFFF;
-import {analogReadExpression, binaryExpression, booleanExpression, colorExpression, digitalReadExpression, distanceReadExpression, numberExpression, unaryExpression, validateExpression, validateProgramIR, variableExpression, visitIrTree} from './expression.mjs';
+import {analogReadExpression, binaryExpression, booleanExpression, colorExpression, digitalReadExpression, distanceReadExpression, numberExpression, servoPulseTimerCounts, unaryExpression, validateExpression, validateProgramIR, variableExpression, visitIrTree} from './expression.mjs';
 import {standaloneExtensionOpcodes} from './block-support.mjs';
-import {getDigitalPin, getPwmPin, getAnalogChannel} from './board-pins.mjs';
+import {getDigitalPin, getPwmPin, getAnalogChannel, getServoPin} from './board-pins.mjs';
 
 function readInput(blocks, inputName, input) {
     if (!input) return undefined;
@@ -417,7 +417,7 @@ function parseStatement(block, input, target, errors, variableMap = new Map(), b
         }
         if (opcode === 'servoConfig') {
             const freqHz = literal(input('FREQ')); const minUs = literal(input('MIN')); const maxUs = literal(input('MAX'));
-            if (![freqHz, minUs, maxUs].every(Number.isInteger) || freqHz < 1 || freqHz > 500 || minUs < 1 || maxUs < 1 || minUs >= Math.floor(1000000 / freqHz) || maxUs >= Math.floor(1000000 / freqHz)) return fail('Servo frequency must be 1–500 Hz and MIN/MAX must be positive integer pulse widths shorter than its period.');
+            if (![freqHz, minUs, maxUs].every(Number.isInteger) || !servoPulseTimerCounts(freqHz, minUs) || !servoPulseTimerCounts(freqHz, maxUs)) return fail('Servo settings must convert to timer compare values 1 <= CCR <= ARR at the selected frequency.');
             return {type: 'servoConfig', freqHz, minUs, maxUs, sourceBlockId: block.id};
         }
         if (opcode === 'distanceConfig') {
@@ -508,9 +508,16 @@ function parseStatement(block, input, target, errors, variableMap = new Map(), b
             return null;
         }
         if (opcode === 'servo') {
+            if (!getServoPin(pin)) {
+                errors.push(issue(block, target, `Servo is available on D2, D5, A1/D0, A2/D6, and A3/D12 only; got D${pin}.`));
+                return null;
+            }
             const angle = expression(blocks, input('ANGLE'), variableMap);
-            if (!angle || angle.valueType !== 'number') return fail(`Servo ANGLE requires a numeric expression. ${firstUnsupportedReporter(blocks, input('ANGLE'))?.opcode || ''}`);
-            if (![0, 2, 5, 6, 12].includes(pin)) return fail(`Servo is available on D2, D5, A1/D0, A2/D6, A3/D12 only; got D${pin}.`);
+            if (!angle || angle.valueType !== 'number') {
+                const reporter = firstUnsupportedReporter(blocks, input('ANGLE'));
+                errors.push(issue(reporter || block, target, reporter ? `Servo ANGLE has unsupported nested reporter ${reporter.opcode}.` : 'Servo ANGLE requires a supported numeric expression.'));
+                return null;
+            }
             return {type: 'servo', pin, angle, sourceBlockId: block.id};
         }
         if (opcode === 'pinMode') {

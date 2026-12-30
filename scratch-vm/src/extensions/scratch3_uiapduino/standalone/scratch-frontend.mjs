@@ -1,8 +1,9 @@
 const extensionPrefix = 'uiapduino_';
 const MAX_REPEAT_COUNT = 1000000;
 const MAX_WAIT_MILLISECONDS = 0xFFFFFFFF;
-import {binaryExpression, booleanExpression, colorExpression, numberExpression, unaryExpression, validateExpression, variableExpression} from './expression.mjs';
+import {analogReadExpression, binaryExpression, booleanExpression, colorExpression, digitalReadExpression, numberExpression, unaryExpression, validateExpression, variableExpression, visitIrTree} from './expression.mjs';
 import {standaloneExtensionOpcodes} from './block-support.mjs';
+import {getDigitalPin, getPwmPin, getAnalogChannel} from './board-pins.mjs';
 
 function readInput(blocks, inputName, input) {
     if (!input) return undefined;
@@ -95,6 +96,15 @@ function expression(blocks, block, variables = new Map(), depth = 0) {
         const index = expression(blocks, input('INDEX'), variables, depth + 1);
         return index?.valueType === 'number' ? colorExpression(index, block.id) : undefined;
     }
+    if (opcode === 'uiapduino_digitalRead') {
+        const pin = literal(input('PIN')) ?? Number(fieldValue(block, 'PIN'));
+        return getDigitalPin(pin) ? digitalReadExpression(pin, block.id) : undefined;
+    }
+    if (opcode === 'uiapduino_analogRead') {
+        const channel = literal(input('PIN')) ?? Number(fieldValue(block, 'PIN'));
+        return Number.isInteger(channel) && channel >= 0 && channel <= 3 ? analogReadExpression(channel, block.id) : undefined;
+    }
+    if (/^uiapduino_analogA[0-3]$/.test(opcode)) return analogReadExpression(Number(opcode.slice(-1)), block.id);
     if (opcode === 'data_variable') {
         const id = variableFieldId(block);
         const variable = variables.get(id);
@@ -159,6 +169,9 @@ const blockLabels = {
     uiapduino_pinMode: 'set pin [PIN] to [MODE]',
     uiapduino_digitalWrite: 'set digital pin [PIN] to [VALUE]',
     uiapduino_digitalRead: 'digital pin [PIN] is on',
+    uiapduino_analogRead: 'analog channel [PIN]',
+    uiapduino_analogA0: 'analog A0', uiapduino_analogA1: 'analog A1', uiapduino_analogA2: 'analog A2', uiapduino_analogA3: 'analog A3',
+    uiapduino_analogWrite: 'set PWM pin [PIN] to [VALUE]',
     uiapduino_neoBegin: 'start NeoPixel with [COUNT] LEDs at [BRIGHTNESS] % brightness',
     uiapduino_neoBrightness: 'set NeoPixel brightness to [BRIGHTNESS] %',
     uiapduino_neoSetColor: 'set NeoPixel [INDEX] to [COLOR]',
@@ -254,6 +267,28 @@ export function scratchToIR(targets) {
             scripts.push({event: 'greenFlag', target: target.name || 'Stage', sourceBlockId: top.id, body});
         }
     }
+    const resources = scripts.map(script => {
+        const target = (targets || []).find(candidate => candidate.name === script.target) || {name: script.target, blocks: {}};
+        const uses = [];
+        let neoPixel = false;
+        visitIrTree(script.body, node => {
+            if (node.type === 'neoBegin') neoPixel = true;
+            if (['pinMode', 'digitalWrite', 'analogWrite'].includes(node.type)) uses.push({kind: node.type === 'analogWrite' ? 'pwm' : 'gpio', pin: node.pin, blockId: node.sourceBlockId, channel: null});
+            if (node.type === 'digitalRead') uses.push({kind: 'gpio', pin: node.pin, blockId: node.sourceBlockId, channel: null});
+            if (node.type === 'analogRead') uses.push({kind: 'adc', pin: getAnalogChannel(node.channel)?.pin, blockId: node.sourceBlockId, channel: node.channel});
+        });
+        return {target, uses, neoPixel};
+    });
+    for (const {target, uses, neoPixel} of resources) {
+        for (const use of uses) {
+            const sourceBlock = target.blocks?.[use.blockId] || {id: use.blockId, opcode: use.kind === 'adc' ? (use.channel === null ? '(adc)' : `uiapduino_analogA${use.channel}`) : use.kind === 'pwm' ? 'uiapduino_analogWrite' : 'uiapduino_digitalRead'};
+            if (neoPixel && use.pin === 8 && use.kind !== 'adc') errors.push(issue(sourceBlock, target, 'D8/PC6 is reserved for NeoPixel while neoBegin is used.'));
+            if (use.kind === 'adc') {
+                const conflict = uses.find(candidate => candidate.pin === use.pin && candidate.kind !== 'adc');
+                if (conflict) errors.push(issue(sourceBlock, target, `A${use.channel} shares physical D${use.pin} with ${conflict.kind}; do not use the same pad for ADC and GPIO/PWM in one program.`));
+            }
+        }
+    }
     if (scripts.length === 0 && errors.length === 0) errors.push({blockId: '(project)', opcode: '(none)', target: '(project)', reason: '緑の旗スクリプトがありません。'});
     if (scripts.length > 1) errors.push({blockId: '(project)', opcode: '(multiple-scripts)', target: '(project)', reason: '初期版は緑の旗スクリプト1本に対応します。'});
     return {ir: {version: 2, variables: [...variableMap.values()], scripts}, errors};
@@ -327,7 +362,7 @@ function parseExecutableBlock(block, blocks, target, errors, variableMap) {
 function firstUnsupportedReporter(blocks, block, visited = new Set()) {
     if (!block || typeof block !== 'object' || Array.isArray(block) || visited.has(block.id)) return undefined;
     visited.add(block.id);
-    const supported = new Set(['math_number', 'math_positive_number', 'math_whole_number', 'data_variable', 'operator_add', 'operator_subtract', 'operator_multiply', 'operator_divide', 'operator_mod', 'operator_equals', 'operator_lt', 'operator_gt', 'operator_and', 'operator_or', 'operator_not', 'uiapduino_neoGetColor']);
+    const supported = new Set(['math_number', 'math_positive_number', 'math_whole_number', 'data_variable', 'operator_add', 'operator_subtract', 'operator_multiply', 'operator_divide', 'operator_mod', 'operator_equals', 'operator_lt', 'operator_gt', 'operator_and', 'operator_or', 'operator_not', 'uiapduino_neoGetColor', 'uiapduino_digitalRead', 'uiapduino_analogRead', 'uiapduino_analogA0', 'uiapduino_analogA1', 'uiapduino_analogA2', 'uiapduino_analogA3']);
     if (!supported.has(block.opcode) && !block.opcode?.startsWith(`${extensionPrefix}menu_`)) return block;
     for (const input of Object.values(block.inputs || {})) {
         const child = readInput(blocks, '', input);
@@ -362,7 +397,7 @@ function parseStatement(block, input, target, errors, variableMap = new Map(), b
         if (typeof parsed === 'number') return parsed;
         return expression(blocks, raw, variableMap);
     };
-    if (standaloneExtensionOpcodes.has(opcode) && opcode !== 'pinMode' && opcode !== 'digitalWrite') {
+    if (standaloneExtensionOpcodes.has(opcode) && !['pinMode', 'digitalWrite', 'analogWrite'].includes(opcode)) {
         const fail = reason => { errors.push(issue(block, target, reason)); return null; };
         if (opcode === 'neoBegin') {
             const count = numeric('COUNT');
@@ -446,16 +481,16 @@ function parseStatement(block, input, target, errors, variableMap = new Map(), b
         const normalized = opcode === 'neoRainbow' && typeof value === 'number' ? ((Math.round(value * 1536 / 100) % 1536) + 1536) % 1536 : (opcode === 'neoShift' && typeof value === 'number' ? Math.round(value) : value);
         return {type: opcode, [opcode === 'neoRainbow' ? 'offset' : 'step']: normalized, sourceBlockId: block.id};
     }
-    if (opcode === 'pinMode' || opcode === 'digitalWrite') {
+    if (opcode === 'pinMode' || opcode === 'digitalWrite' || opcode === 'analogWrite') {
         const pin = literal(input('PIN')) ?? Number(fieldValue(block, 'PIN'));
-        if (pin !== 2) {
-            errors.push(issue(block, target, '初期ランタイムはUIAPduinoのD2/PC0だけを出力に使えます。'));
+        if (!Number.isInteger(pin) || !getDigitalPin(pin)) {
+            errors.push(issue(block, target, `PIN must be a supported fixed GPIO number D0..D12; got D${String(pin)}. Reserved or dynamic pins are rejected.`));
             return null;
         }
         if (opcode === 'pinMode') {
             const mode = literal(input('MODE')) ?? Number(fieldValue(block, 'MODE'));
-            if (mode !== 1) errors.push(issue(block, target, 'D2は出力モード（1）のみ対応します。'));
-            return {type: 'pinMode', pin: 2, mode, sourceBlockId: block.id};
+            if (![0, 1, 2].includes(mode)) { errors.push(issue(block, target, `pinMode MODE must be 0, 1, or 2; got ${String(mode)}.`)); return null; }
+            return {type: 'pinMode', pin, mode, sourceBlockId: block.id};
         }
         const rawValue = input('VALUE');
         const value = literal(rawValue) ?? expression(blocks, rawValue, variableMap) ?? Number(fieldValue(block, 'VALUE'));
@@ -468,7 +503,8 @@ function parseStatement(block, input, target, errors, variableMap = new Map(), b
             errors.push(issue(block, target, 'digitalWrite VALUE must be a signed 32-bit integer or numeric expression.'));
             return null;
         }
-        return {type: 'digitalWrite', pin: 2, value, sourceBlockId: block.id};
+        if (opcode === 'analogWrite' && !getPwmPin(pin)) { errors.push(issue(block, target, `PWM is available on D0, D2, D5, D6, D12 only; got D${pin}.`)); return null; }
+        return {type: opcode === 'analogWrite' ? 'analogWrite' : 'digitalWrite', pin, value, sourceBlockId: block.id};
     }
     if (opcode === 'control_wait') {
         const rawDuration = block.inputs?.DURATION;

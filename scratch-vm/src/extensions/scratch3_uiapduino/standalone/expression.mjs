@@ -5,6 +5,8 @@ export const expressionValueTypes = Object.freeze({
     BOOLEAN: 'boolean',
     COLOR: 'color'
 });
+import {getAnalogChannel, getDigitalPin, getPwmPin} from './board-pins.mjs';
+
 export const expressionIrVersion = 2;
 
 const binaryOperators = new Set([
@@ -32,8 +34,46 @@ export function colorExpression(index, sourceBlockId) {
     return {type: 'neoGetColor', valueType: 'color', index, sourceBlockId};
 }
 
+export function digitalReadExpression(pin, sourceBlockId) {
+    return {type: 'digitalRead', valueType: 'boolean', pin, sourceBlockId};
+}
+
+export function analogReadExpression(channel, sourceBlockId) {
+    return {type: 'analogRead', valueType: 'number', channel, sourceBlockId};
+}
+
 export function unaryExpression(operator, operand, valueType, sourceBlockId) {
     return {type: 'unary', operator, operand, valueType, sourceBlockId};
+}
+
+const expressionTypes = new Set(['number', 'boolean', 'variable', 'binary', 'unary', 'digitalRead', 'analogRead', 'neoGetColor']);
+
+// One traversal rule for typed expressions, statement trees, branch arrays, RGB/HSV arrays,
+// and arbitrary nested substack fields. Visitors may ignore objects they do not recognize.
+export function visitIrTree(value, visitor, path = 'ir') {
+    if (Array.isArray(value)) {
+        value.forEach((child, index) => visitIrTree(child, visitor, `${path}[${index}]`));
+        return;
+    }
+    if (!value || typeof value !== 'object') return;
+    visitor(value, path);
+    for (const [key, child] of Object.entries(value)) visitIrTree(child, visitor, `${path}.${key}`);
+}
+
+export function expressionHasRead(expression) {
+    let found = false;
+    visitIrTree(expression, node => {
+        if (node.type === 'analogRead' || node.type === 'digitalRead') found = true;
+    });
+    return found;
+}
+
+export function expressionTempCount(expression) {
+    if (!expression || typeof expression !== 'object' || Array.isArray(expression)) return 0;
+    if (!expressionTypes.has(expression.type)) return 0;
+    let childCount = 0;
+    for (const key of ['left', 'right', 'operand', 'index']) childCount += expressionTempCount(expression[key]);
+    return childCount + (expression.type === 'binary' && !['and', 'or'].includes(expression.operator) && expressionHasRead(expression) ? 2 : 0);
 }
 
 export function validateExpression(expression, variables = new Map(), path = 'expression') {
@@ -48,6 +88,14 @@ export function validateExpression(expression, variables = new Map(), path = 'ex
     if (expression.type === 'boolean') {
         if (expression.valueType !== 'boolean' || typeof expression.value !== 'boolean') return fail('invalid boolean literal');
         return {valid: true, valueType: 'boolean'};
+    }
+    if (expression.type === 'digitalRead') {
+        if (expression.valueType !== 'boolean' || !getDigitalPin(expression.pin)) return fail('invalid or reserved digital input pin');
+        return {valid: true, valueType: 'boolean'};
+    }
+    if (expression.type === 'analogRead') {
+        if (expression.valueType !== 'number' || !Number.isInteger(expression.channel) || expression.channel < 0 || expression.channel > 3) return fail('invalid ADC channel');
+        return {valid: true, valueType: 'number'};
     }
     if (expression.type === 'variable') {
         const variable = variables instanceof Map ? variables.get(expression.variableId) : variables[expression.variableId];
@@ -126,7 +174,7 @@ export function validateProgramIR(ir) {
     const commonFields = new Set(['type', 'sourceBlockId']);
     const allowedFields = {
         setVariable: ['variableId', 'value'], changeVariable: ['variableId', 'value'],
-        pinMode: ['pin', 'mode'], digitalWrite: ['pin', 'value'],
+        pinMode: ['pin', 'mode'], digitalWrite: ['pin', 'value'], analogWrite: ['pin', 'value'],
         neoBegin: ['count', 'brightness'], neoBrightness: ['brightness'],
         neoSetColor: ['index', 'rgb', 'color'], neoSetRgb: ['index', 'rgb'], neoSetRange: ['index', 'count', 'rgb', 'color'], neoDim: ['percent'], neoSetHsv: ['index', 'hsv'], neoSeen: ['order'], neoBatch: ['body'], neoFill: ['rgb', 'color'], neoShow: [], neoClear: [],
         neoRainbow: ['offset'], neoShift: ['step'], wait: ['seconds'],
@@ -153,10 +201,14 @@ export function validateProgramIR(ir) {
                 checked = expression(node.value, 'number', `${nodePath}.value`); if (!checked.valid) return checked;
                 break;
             case 'pinMode':
-                if (node.pin !== 2 || node.mode !== 1) return fail(nodePath, 'only D2 output mode is supported');
+                if (!getDigitalPin(node.pin) || ![0, 1, 2].includes(node.mode)) return fail(nodePath, 'invalid or reserved GPIO pin/mode');
                 break;
             case 'digitalWrite':
-                if (node.pin !== 2) return fail(`${nodePath}.pin`, 'only D2 is supported');
+                if (!getDigitalPin(node.pin)) return fail(`${nodePath}.pin`, 'invalid or reserved digital pin');
+                checked = numeric(node.value, `${nodePath}.value`); if (!checked.valid) return checked;
+                break;
+            case 'analogWrite':
+                if (!getPwmPin(node.pin)) return fail(`${nodePath}.pin`, 'pin has no supported PWM output');
                 checked = numeric(node.value, `${nodePath}.value`); if (!checked.valid) return checked;
                 break;
             case 'neoBegin':
@@ -255,12 +307,29 @@ export function validateProgramIR(ir) {
         }
         return {valid: true};
     };
-    return visit(script.body, 'scripts[0].body');
+    const checkedProgram = visit(script.body, 'scripts[0].body');
+    if (!checkedProgram.valid) return checkedProgram;
+    let usesNeo = false;
+    const gpioUses = [];
+    const adcUses = [];
+    visitIrTree(script.body, (node, path) => {
+        if (node.type === 'neoBegin') usesNeo = true;
+        if (['pinMode', 'digitalWrite', 'analogWrite'].includes(node.type)) gpioUses.push({pin: node.pin, path: `${path}.pin`});
+        if (node.type === 'digitalRead') gpioUses.push({pin: node.pin, path});
+        if (node.type === 'analogRead') adcUses.push({channel: node.channel, path});
+    }, 'scripts[0].body');
+    if (usesNeo && gpioUses.some(use => use.pin === 8)) return fail('ir', 'D8/PC6 is reserved while NeoPixel is enabled');
+    for (const adc of adcUses) {
+        const pin = getAnalogChannel(adc.channel)?.pin;
+        if (gpioUses.some(use => use.pin === pin)) return fail(adc.path, `ADC A${adc.channel} shares D${pin}; this program also configures or reads it as GPIO/PWM`);
+    }
+    return {valid: true};
 }
 
-export function lowerExpressionToC(expression, variables = new Map()) {
+export function lowerExpressionToC(expression, variables = new Map(), tempOffset = 0) {
     const checked = validateExpression(expression, variables);
     if (!checked.valid) throw new Error(`Invalid expression IR at ${checked.path}: ${checked.message}`);
+    let temporary = tempOffset;
     const emit = node => {
         if (node.type === 'number') {
             if (!Number.isInteger(node.value) || node.value < -2147483648 || node.value > 2147483647) throw new Error(`Numeric literal at ${node.sourceBlockId} is outside the Phase 1 integer range.`);
@@ -269,6 +338,8 @@ export function lowerExpressionToC(expression, variables = new Map()) {
         }
         if (node.type === 'boolean') return node.value ? '1' : '0';
         if (node.type === 'neoGetColor') return `neo_get_color(${emit(node.index)})`;
+        if (node.type === 'digitalRead') return `uiap_gpio_read(${node.pin}u)`;
+        if (node.type === 'analogRead') return `uiap_adc_read(${node.channel}u)`;
         if (node.type === 'variable') {
             const symbol = variables instanceof Map ? variables.get(node.variableId).cName : variables[node.variableId].cName;
             if (!/^v_[A-Za-z0-9_]+$/.test(symbol || '')) throw new Error(`Invalid C symbol for variable ID ${node.variableId}.`);
@@ -277,6 +348,12 @@ export function lowerExpressionToC(expression, variables = new Map()) {
         if (node.type === 'unary') return node.operator === 'not' ? `(!${emit(node.operand)})` : `uiap_i32_neg(${emit(node.operand)})`;
         const left = emit(node.left);
         const right = emit(node.right);
+        if (expressionHasRead(node) && !['and', 'or'].includes(node.operator)) {
+            const leftTemp = temporary++;
+            const rightTemp = temporary++;
+            const operation = {add: `uiap_i32_add(uiap_expr_tmp[${leftTemp}],uiap_expr_tmp[${rightTemp}])`, subtract: `uiap_i32_sub(uiap_expr_tmp[${leftTemp}],uiap_expr_tmp[${rightTemp}])`, multiply: `uiap_i32_mul(uiap_expr_tmp[${leftTemp}],uiap_expr_tmp[${rightTemp}])`, divide: `uiap_i32_div_exact(uiap_expr_tmp[${leftTemp}],uiap_expr_tmp[${rightTemp}])`, mod: `uiap_i32_mod(uiap_expr_tmp[${leftTemp}],uiap_expr_tmp[${rightTemp}])`, equals: `(uiap_expr_tmp[${leftTemp}]==uiap_expr_tmp[${rightTemp}])`, lt: `(uiap_expr_tmp[${leftTemp}]<uiap_expr_tmp[${rightTemp}])`, gt: `(uiap_expr_tmp[${leftTemp}]>uiap_expr_tmp[${rightTemp}])`}[node.operator];
+            return `((uiap_expr_tmp[${leftTemp}]=(${left})),(uiap_expr_tmp[${rightTemp}]=(${right})),${operation})`;
+        }
         const checkedOperators = {add: 'add', subtract: 'sub', multiply: 'mul', divide: 'div_exact', mod: 'mod'};
         if (checkedOperators[node.operator]) return `uiap_i32_${checkedOperators[node.operator]}(${left}, ${right})`;
         const symbols = {equals: '==', lt: '<', gt: '>', and: '&&', or: '||'};

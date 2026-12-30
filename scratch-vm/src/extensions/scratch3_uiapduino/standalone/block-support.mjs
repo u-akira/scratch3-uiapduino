@@ -2,14 +2,21 @@
 // Standard Scratch blocks are validated by the frontend and don't get an
 // extension-specific checkmark here.
 export const standaloneExtensionOpcodes = Object.freeze(new Set([
-    'pinMode', 'digitalWrite',
+    'pinMode', 'digitalWrite', 'digitalRead', 'analogRead', 'analogA0', 'analogA1', 'analogA2', 'analogA3', 'analogWrite',
     'neoBegin', 'neoBrightness', 'neoSetColor', 'neoSetRgb', 'neoSetRange', 'neoDim', 'neoSetHsv', 'neoSeen', 'neoBatch', 'neoGetColor', 'neoFill',
     'neoShow', 'neoClear', 'neoRainbow', 'neoShift'
 ]));
 
 export const standaloneExtensionConstraints = Object.freeze({
-    pinMode: 'D2 output only',
-    digitalWrite: 'D2 only; numeric VALUE, zero is LOW and nonzero is HIGH',
+    pinMode: 'fixed D0..D12; mode 0=input, 1=output, 2=input pull-up; D8 is reserved by NeoPixel use',
+    digitalWrite: 'fixed D0..D12; numeric VALUE, zero is LOW and nonzero is HIGH; D8 is reserved by NeoPixel use',
+    digitalRead: 'boolean expression reading the current digital input on a fixed D0..D12 pin',
+    analogRead: 'numeric expression reading fixed ADC channel A0..A3 (10-bit 0..1023)',
+    analogA0: 'numeric expression reading ADC channel A0 (10-bit 0..1023)',
+    analogA1: 'numeric expression reading ADC channel A1 (10-bit 0..1023)',
+    analogA2: 'numeric expression reading ADC channel A2 (10-bit 0..1023)',
+    analogA3: 'numeric expression reading ADC channel A3 (10-bit 0..1023)',
+    analogWrite: 'fixed PWM pin D0/D2/D5/D6/D12; VALUE clamps to 0..255',
     neoBegin: 'COUNT is a literal from 1 to 64; BRIGHTNESS is a literal clamped to 0..100',
     neoBrightness: 'numeric expression, rounded and clamped to 0..100',
     neoSetColor: 'numeric INDEX is Scratch 1-based; out of configured range is a no-op after COLOR is validated; COLOR is literal or neoGetColor',
